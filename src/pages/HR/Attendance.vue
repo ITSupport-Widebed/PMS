@@ -420,6 +420,11 @@
           <span class="muted">{{ `Ranked by attendance score · at least ${cfg.champMinDays} working days to be ranked` }}</span>
         </div>
         <div class="champ-nav">
+          <button type="button" class="btn btn-sm champ-who" :disabled="champLoading" @click="openWho">{{ `Who is ranked · ${champIncluded} of ${champPeople.length}` }}</button>
+          <div class="champ-seg" role="group" aria-label="Order">
+            <button type="button" :class="{ on: champView === 'top' }" :aria-pressed="String(champView === 'top')" @click="champView = 'top'">Top</button>
+            <button type="button" :class="{ on: champView === 'low' }" :aria-pressed="String(champView === 'low')" @click="champView = 'low'">Lowest</button>
+          </div>
           <button type="button" class="btn btn-sm at-ico" :disabled="champLoading" @click="champMonth(-1)" aria-label="Previous month">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
           <b>{{ champMonthLabel }}</b>
@@ -429,48 +434,49 @@
       </div>
 
       <div class="notice error" v-if="champError">{{ champError }}</div>
+      <div class="notice error" v-if="champOutError">{{ champOutError }}</div>
       <p class="muted" v-if="champLoading">Loading…</p>
       <template v-else>
-        <p class="empty" v-if="!champBoard.length">{{ `No one has ${cfg.champMinDays} working days yet this month.` }}</p>
+        <p class="empty" v-if="!champBoard.length">{{ champOut.length ? `No one who is ranked has ${cfg.champMinDays} working days yet this month.` : `No one has ${cfg.champMinDays} working days yet this month.` }}</p>
         <template v-else>
           <section class="card champ-spot">
             <div class="champ-crown"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 18h18M4 18l-1-9 5 4 4-7 4 7 5-4-1 9"/></svg></div>
             <div class="champ-id">
-              <span class="champ-badge">Champion of the month</span>
-              <div class="champ-name">{{ champBoard[0].name }}</div>
-              <div class="muted">{{ `${champBoard[0].dept}` }}</div>
+              <span class="champ-badge">{{ champView === 'low' ? 'Champion of the month' : 'Highest score of the month' }}</span>
+              <div class="champ-name">{{ champList[0].name }}</div>
+              <div class="muted">{{ `${champList[0].dept}` }}</div>
             </div>
-            <div class="champ-score"><b>{{ champBoard[0].score }}</b><span>Score</span></div>
+            <div class="champ-score"><b>{{ champList[0].score }}</b><span>Score</span></div>
             <div class="champ-stats">
-              <div class="champ-chip"><b>{{ `${champBoard[0].present} / ${champBoard[0].workingDays}` }}</b><span>Days present</span></div>
-              <div class="champ-chip"><b>{{ champBoard[0].lateDays }}</b><span>Late arrivals</span></div>
-              <div class="champ-chip"><b>{{ champBoard[0].absentDays }}</b><span>Absences</span></div>
-              <div class="champ-chip"><b>{{ `${champBoard[0].onTime}%` }}</b><span>On-time rate</span></div>
-              <div class="champ-chip" v-if="champBoard[0].streak"><b>{{ `${champBoard[0].streak}-day` }}</b><span>Current streak</span></div>
+              <div class="champ-chip"><b>{{ `${champList[0].present} / ${champList[0].workingDays}` }}</b><span>Days present</span></div>
+              <div class="champ-chip"><b>{{ champList[0].lateDays }}</b><span>Late arrivals</span></div>
+              <div class="champ-chip"><b>{{ champList[0].absentDays }}</b><span>Absences</span></div>
+              <div class="champ-chip"><b>{{ `${champList[0].onTime}%` }}</b><span>On-time rate</span></div>
+              <div class="champ-chip" v-if="champList[0].streak"><b>{{ `${champList[0].streak}-day` }}</b><span>Current streak</span></div>
             </div>
           </section>
 
-          <div class="champ-podium" v-if="champBoard.length > 1">
-            <div class="card champ-runner r2" v-if="champBoard[1]">
-              <div class="champ-rank">2</div>
-              <div><div class="champ-rname">{{ champBoard[1].name }}</div><div class="muted">{{ champBoard[1].dept }}</div></div>
-              <div class="champ-rscore"><b>{{ champBoard[1].score }}</b><span>Score</span></div>
+          <div class="champ-podium" v-if="champList.length > 1">
+            <div class="card champ-runner r2" v-if="champList[1]">
+              <div class="champ-rank">{{ champList[1].rank }}</div>
+              <div><div class="champ-rname">{{ champList[1].name }}</div><div class="muted">{{ champList[1].dept }}</div></div>
+              <div class="champ-rscore"><b>{{ champList[1].score }}</b><span>Score</span></div>
             </div>
-            <div class="card champ-runner r3" v-if="champBoard[2]">
-              <div class="champ-rank">3</div>
-              <div><div class="champ-rname">{{ champBoard[2].name }}</div><div class="muted">{{ champBoard[2].dept }}</div></div>
-              <div class="champ-rscore"><b>{{ champBoard[2].score }}</b><span>Score</span></div>
+            <div :class="['card', 'champ-runner', { r3: champView === 'top' }]" v-if="champList[2]">
+              <div class="champ-rank">{{ champList[2].rank }}</div>
+              <div><div class="champ-rname">{{ champList[2].name }}</div><div class="muted">{{ champList[2].dept }}</div></div>
+              <div class="champ-rscore"><b>{{ champList[2].score }}</b><span>Score</span></div>
             </div>
           </div>
 
           <section class="card at-card">
-            <div class="at-card-head"><div><h2>Full leaderboard</h2><span class="muted">{{ `${champMonthLabel} · ${champBoard.length} ranked` }}</span></div></div>
+            <div class="at-card-head"><div><h2>{{ champView === 'low' ? 'Lowest scores' : 'Full leaderboard' }}</h2><span class="muted">{{ `${champMonthLabel} · ${champBoard.length} ranked${champView === 'low' ? ' · lowest first' : ''}` }}</span></div></div>
             <div class="table-wrap">
               <table class="table hover-rows">
                 <thead><tr><th>Rank</th><th>Name</th><th class="num">Days present</th><th class="num">Late</th><th class="num">Absent</th><th class="num">On-time</th><th class="num">Score</th></tr></thead>
                 <tbody>
-                  <tr v-for="r in champBoard" :key="r.uid" :class="'champ-row-' + r.rank">
-                    <td><span class="champ-rankpill" :class="{ gold: r.rank === 1, silver: r.rank === 2, bronze: r.rank === 3 }">{{ r.rank }}</span></td>
+                  <tr v-for="r in champList" :key="r.uid" :class="champView === 'top' ? 'champ-row-' + r.rank : ''">
+                    <td><span class="champ-rankpill" :class="champView === 'top' ? { gold: r.rank === 1, silver: r.rank === 2, bronze: r.rank === 3 } : null">{{ r.rank }}</span></td>
                     <td><b>{{ r.name }}</b><small class="muted" style="display:block;">{{ r.dept }}</small></td>
                     <td class="num">{{ `${r.present} / ${r.workingDays}` }}</td>
                     <td class="num">{{ r.lateDays }}</td>
@@ -483,17 +489,19 @@
             </div>
             <div class="at-legend">
               <details class="at-how">
-                <summary>How the Champion is picked</summary>
+                <summary>How the ranking works</summary>
                 <p>Everyone with at least {{ cfg.champMinDays }} working days this month is scored out of 100. Each late arrival costs {{ cfg.champLateMark }},
                   each absence {{ cfg.champAbsentMark }} and each missing clock-out {{ cfg.champMissingMark }} points — as a share of that person's own working
                   days, so a short month is never unfair. Approved leave never counts against the score. Ties go to fewer absences, then more days present.
-                  The board moves every day; the Champion badge goes to whoever is on top once the month ends. HR and Directors can change these marks on
+                  Top lists the highest score first. Lowest lists the lowest first, and its big card reads Champion of the month. Anyone switched off under
+                  Who is ranked is left out of both, in every month. The board moves every day. HR and Directors can change these marks on
                   <button type="button" class="at-link" @click="tab = 'settings'">Office settings</button>.</p>
               </details>
             </div>
           </section>
         </template>
       </template>
+      <ChampionWho v-if="whoOpen" :people="champPeople" :out="champOut" :busy="whoBusy" :error="whoError" @close="whoOpen = false" @save="saveWho" />
     </template>
 
     <!-- ================= Fix / Add ================= -->
@@ -540,12 +548,13 @@ import {
   DEFAULT_CFG, MAIN_PLACE, MAX_PLACES, parseLatLng, DAY_NAMES, KIND, loadConfig, saveConfig, loadRecords, loadFirstDay, loadStaff, loadHolidays,
   minutesOf, clock, hhmm, hm, duration, dayKey, daysBetween, weekday, saveCorrection, addHoliday, addHolidays, removeHoliday,
   parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, reportSheet, generatedStamp, requiredMinutes,
-  placeHoursShort, sessionStops, OFFSITE, monthRange, championBoard
+  placeHoursShort, sessionStops, OFFSITE, monthRange, championBoard, loadChampionOut, saveChampionOut
 } from './attendance.js';
 import { loadHRDetails, loadFirstClockIns } from './attendance.js';
 import { loadLeaveBetween, leaveByDay, startDates, loadLeaveTypes } from './leave.js';
 import { loadSchedules, planFor } from './workdays.js';
 import AttendanceWorkDays from './AttendanceWorkDays.vue';
+import ChampionWho from './ChampionWho.vue';
 import DateInput from '@/components/DateInput.vue';
 
 const toTime = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
@@ -586,7 +595,7 @@ const rowHas = (r, st) => st === 'late' ? r.type === 'work' && r.lateMin > 0
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default {
-  components: { DateInput, OptionPicker, Paged, AttendanceWorkDays },
+  components: { DateInput, OptionPicker, Paged, AttendanceWorkDays, ChampionWho },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the Fix / Add popup comes back with its times and note, and so do
   // the holiday form, the period and the filters. The tab is in the address. Work days keep their own draft.
   draft: {
@@ -627,7 +636,8 @@ export default {
       placeOpen: -1, placeRemoving: -1,   // Locations card: the one being edited (-1 = none), the one asked to remove
       form: formOf(DEFAULT_CFG),
       // Monthly Champion (21 Dec 2026): its own month (champOffset, 0 = this month) and its own records/leave, loaded on demand
-      champOffset: 0, champLoading: false, champError: '', champRecords: [], champLeaveList: [], champLoadedFor: null
+      champOffset: 0, champLoading: false, champError: '', champRecords: [], champLeaveList: [], champLoadedFor: null,
+      champView: 'top', champOut: [], champOutError: '', whoOpen: false, whoBusy: false, whoError: ''   // 28 Dec 2026
     };
   },
   // 3 Dec 2026: the open tab is in the address (?tab=workdays|holidays|settings), so a refresh keeps it
@@ -729,8 +739,16 @@ export default {
     },
     champBoard() {
       return championBoard(this.champReport, { minDays: this.cfg.champMinDays, lateMark: this.cfg.champLateMark,
-        absentMark: this.cfg.champAbsentMark, missingMark: this.cfg.champMissingMark });
-    }
+        absentMark: this.cfg.champAbsentMark, missingMark: this.cfg.champMissingMark, exclude: this.champOut });
+    },
+    // In the order shown: the ranks stay the real ones
+    champList() { return this.champView === 'low' ? [...this.champBoard].reverse() : this.champBoard; },
+    // Everyone who could be on this month's board
+    champPeople() {
+      return this.champReport.groups.flatMap(g => g.people.map(p => ({ uid: p.uid, name: p.name, dept: p.position || g.title })))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+    champIncluded() { return this.champPeople.filter(p => !this.champOut.includes(p.uid)).length; }
   },
   async mounted() {
     window.addEventListener('keydown', this.onKey);
@@ -823,6 +841,9 @@ export default {
     async loadChampion() {
       this.champLoading = true; this.champError = '';
       const { from, to } = this.champRange;
+      this.champOutError = '';
+      try { this.champOut = await loadChampionOut(); }
+      catch (e) { this.champOutError = friendlyError(e, 'load who is left off the ranking'); }
       try {
         this.champRecords = await loadRecords(from, to);
         try { this.champLeaveList = await loadLeaveBetween(from, to); } catch (_) { this.champLeaveList = []; }
@@ -831,6 +852,18 @@ export default {
       this.champLoading = false;
     },
     champMonth(dir) { this.champOffset += dir; this.loadChampion(); },
+    // Read again first, so a change someone else saved is not written over
+    async openWho() {
+      this.champOutError = ''; this.whoError = '';
+      try { this.champOut = await loadChampionOut(); this.whoOpen = true; }
+      catch (e) { this.champOutError = friendlyError(e, 'load who is left off the ranking'); }
+    },
+    async saveWho(out) {
+      this.whoBusy = true; this.whoError = '';
+      try { await saveChampionOut(useSession(), out); this.champOut = out; this.whoOpen = false; this.flash('Ranking saved.'); }
+      catch (e) { this.whoError = friendlyError(e, 'save who is ranked'); }
+      this.whoBusy = false;
+    },
 
     // ---- Fix / Add ----
     openFix(row) {
@@ -1112,7 +1145,10 @@ export default {
 
 /* ---- Monthly Champion (21 Dec 2026) ---- */
 .champ-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 14px; }
-.champ-nav { display: flex; align-items: center; gap: 8px; }
+.champ-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.champ-seg { display: flex; padding: 3px; border-radius: .625rem; background: var(--chip); }
+.champ-seg button { border: 0; background: transparent; border-radius: .5rem; padding: .3125rem 1rem; font: inherit; font-size: .8125rem; font-weight: 600; color: var(--muted); cursor: pointer; }
+.champ-seg button.on { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .champ-nav b { min-width: 9rem; text-align: center; font-size: .9375rem; font-weight: 600; }
 .champ-spot { position: relative; border-top: 3px solid var(--accent); display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
 .champ-crown { flex: none; width: 4rem; height: 4rem; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }

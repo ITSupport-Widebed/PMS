@@ -175,6 +175,19 @@ export async function saveConfig(cfg, me) {
   await b.commit();
 }
 
+// Who is left off the Monthly Champion board (28 Dec 2026): config/championBoard, HR and Directors (rules Draft 1.92).
+// Its own record, so saving Office settings does not wipe it.
+export async function loadChampionOut() {
+  const s = await getDoc(doc(db, 'config', 'championBoard'));
+  return s.exists() ? s.data().out || [] : [];
+}
+export async function saveChampionOut(me, out) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'config', 'championBoard'), { out, updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() });
+  audit(b, me, { action: 'attendance.championBoard', entity: 'config/championBoard', changes: [{ field: 'left off the ranking', to: `${out.length} people` }] });
+  await b.commit();
+}
+
 // ---------- Time helpers (Malaysia) ----------
 const MY = 8 * 3600 * 1000;
 const myDate = ms => new Date(ms + MY);                      // read its getUTC* parts as Malaysia time
@@ -578,15 +591,16 @@ export function reportTotals(report) {
 // Score starts at 100; late arrivals, absences and missing clock-outs each cost points (lateMark / absentMark /
 // missingMark, set on Office settings, DEFAULT_CFG.champ*) as a share of that person's own working days, so a short
 // month, or someone who joined partway through, isn't unfairly marked down. Approved leave never counts against it.
-// Only staff with at least minDays working days that month are ranked.
+// Only staff with at least minDays working days that month are ranked. exclude = uids HR or a Director left off the
+// board (28 Dec 2026), taken out before the ranks are numbered.
 export function championBoard(report, { minDays = DEFAULT_CFG.champMinDays, lateMark = DEFAULT_CFG.champLateMark,
-  absentMark = DEFAULT_CFG.champAbsentMark, missingMark = DEFAULT_CFG.champMissingMark } = {}) {
+  absentMark = DEFAULT_CFG.champAbsentMark, missingMark = DEFAULT_CFG.champMissingMark, exclude = [] } = {}) {
   const rows = [];
   for (const g of report.groups) for (const p of g.people) {
     const work = p.rows.filter(r => r.type === 'work');
     const absentRows = p.rows.filter(r => r.type === 'absent');
     const workingDays = work.length + absentRows.length;
-    if (workingDays < minDays) continue;
+    if (workingDays < minDays || exclude.includes(p.uid)) continue;
     const lateDays = work.filter(r => r.lateMin != null && r.lateMin > 0).length;
     const missingDays = work.filter(r => r.pairs.some(x => x.outResult === 'Missing')).length;
     const absentDays = absentRows.length, present = work.length;

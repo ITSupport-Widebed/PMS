@@ -232,6 +232,12 @@ describe('Monthly Champion scoring', () => {
     expect(p.onTime).toBe(89);   // 17 of 19 worked days on time = 89.47…%, rounded
   });
 
+  it('leaves out excluded people and numbers the ranks without them', () => {
+    const good = Array.from({ length: 20 }, () => work()), bad = [absent(), ...Array.from({ length: 19 }, () => work())];
+    const rows = board([person('a', 'Aisyah', good), person('d', 'Director', good), person('b', 'Ben', bad)], { minDays: 15, exclude: ['d'] });
+    expect(rows.map(r => [r.uid, r.rank])).toEqual([['a', 1], ['b', 2]]);
+  });
+
   it('follows whatever marks HR sets instead of the defaults', () => {
     const rows = [absent(), work(true), work(true, true), ...Array.from({ length: 17 }, () => work())];
     const [p] = board([person('b', 'Ben', rows)], { minDays: 15, lateMark: 10, absentMark: 50, missingMark: 20 });

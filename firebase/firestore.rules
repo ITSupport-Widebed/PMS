@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.92, 28 Dec 2026 (Khairul): config/championBoard (who is left off the Monthly Champion ranking): HR and Directors.
+//   config/attendance also allows the four champ* scoring fields, so HR can save Office settings again.
 // Draft 1.91, 28 Dec 2026 (Khairul): applicationSettings/offerEmail (the offer email's header, subject and message): HR and
 //   Directors. The offers on an application are written by the server only.
 // Draft 1.90, 28 Dec 2026 (Khairul): secureConfig removed. The issue webhook is set in Vercel, not in the PMS.
@@ -3017,13 +3019,23 @@ service cloud.firestore {
       allow read: if anyStaff();
       allow write: if hrOrDir()
         && newKeysOnly(['officeName', 'address', 'lat', 'lng', 'radiusM', 'cosLat', 'workStartMin',
-             'workEndMin', 'lateAfterMin', 'workDays', 'allowOffsite', 'leaveEnabled', 'places', 'updatedBy', 'updatedAt'])
+             'workEndMin', 'lateAfterMin', 'workDays', 'allowOffsite', 'leaveEnabled', 'places', 'updatedBy', 'updatedAt',
+             'champMinDays', 'champLateMark', 'champAbsentMark', 'champMissingMark'])
         && lMax(nd().get('places', []), 30)
         && nd().get('allowOffsite', true) is bool
         && nd().get('leaveEnabled', true) is bool   // Draft 1.14
         && nd().lat is number && nd().lng is number
         && nd().radiusM is number && nd().radiusM >= 50 && nd().radiusM <= 2000
         && nd().cosLat is number && nd().lateAfterMin is int && nd().workDays is list;
+    }
+
+    // Draft 1.92: who is left off the Monthly Champion ranking.
+    match /config/championBoard {
+      allow read: if hrOrDir();
+      allow write: if hrOrDir()
+        && newKeysOnly(['out', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && lMax(nd().out, 500)
+        && nd().updatedBy == me();
     }
 
     // Draft 1.34 (Crane, from firestoer2): work schedules (HR). id = 'default', 'role_<role>' or 'user_<uid>'; versions = dated

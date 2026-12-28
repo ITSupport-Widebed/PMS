@@ -213,7 +213,7 @@ async function driveAccess(user) {
   let perms = u.perms ? listOf(u) : null;
   if (!perms) { const r = role ? await readDoc(user, `roles/${role}`) : null; perms = r?.perms ? listOf(r) : null; }
   if (!perms) perms = role === 'operations' ? ['driveFolders.view', 'driveFolders.edit'] : [];
-  return perms.includes('driveFolders.edit') ? 'edit' : perms.includes('driveFolders.view') ? 'view' : '';
+  return perms.some(p => p === 'driveFolders.edit' || p === 'stateFolders.edit') ? 'edit' : perms.some(p => p === 'driveFolders.view' || p === 'stateFolders.view') ? 'view' : '';
 }
 const FOLDER = 'application/vnd.google-apps.folder';
 // "DM 13-11", "dm1311" and "DM 1311" are the same name
@@ -521,8 +521,8 @@ const director = me => me.role === 'director' || me.role === 'branchDirector';
 const any = (me, ...ticks) => director(me) || ticks.some(t => can(me, t));
 // view = open and list; write = upload and remove. A kind with no entry here is open to all staff.
 const PAYMENTS = {
-  view: me => any(me, 'offlinePayments.view', 'bookings.view', 'bookingForms.view', 'offlineInquiries.view'),
-  write: me => any(me, 'offlinePayments.edit', 'bookings.edit', 'bookingForms.view', 'offlineInquiries.view')
+  view: me => any(me, 'offlinePayments.view', 'bookings.view', 'bookingForms.view', 'newBooking.view', 'offlineInquiries.view'),
+  write: me => any(me, 'offlinePayments.edit', 'bookings.edit', 'bookingForms.view', 'newBooking.view', 'offlineInquiries.view')
 };
 const AREA = {
   'offline-payments': PAYMENTS,
@@ -535,7 +535,7 @@ const AREA = {
   agents: { view: me => any(me, 'agents.view'), write: me => any(me, 'agents.edit') },
   claims: { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
   'claim-slips': { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
-  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || director(me), write: director },
+  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || any(me, 'housekeeping.view'), write: director },
   'cleaning-photos': { write: director },
   'cleaning-reviews': { write: () => false },
   sops: { write: me => can(me, 'sops.edit') },
@@ -604,7 +604,9 @@ export default async function handler(req, res) {
     const role = await roleOf(user);
     if (!role || role === 'ai') throw new HttpError(403, 'Only current staff can use these files.');
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    if (WRITERS[b.kind] && WRITE_ACTIONS.includes(b.action) && !WRITERS[b.kind].includes(role))
+    // 24 Dec 2026: check-in guide files may also be changed with Portfolio Base or Full (as the guide itself, lib/checkin.js)
+    if (WRITERS[b.kind] && WRITE_ACTIONS.includes(b.action) && !WRITERS[b.kind].includes(role)
+      && !(b.kind === 'check-in' && any(await personOf(user, role), 'portfolio.view', 'portfolio.edit')))
       throw new HttpError(403, 'You cannot add or remove files here.');
     const scope = ['session', 'list', 'file', 'remove'].includes(b.action) ? await allowed(user, role, b) : {};
     let acct = acctOf(b.kind);

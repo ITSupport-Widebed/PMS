@@ -273,7 +273,7 @@
                 <span class="nt-av" :style="{ background: avatarColor(n.by) }">{{ (n.by || '?').charAt(0).toUpperCase() }}</span>
                 <div class="nt-body">
                   <div class="nt-top"><div><span class="nt-who">{{ n.by }}</span><span class="nt-when">{{ stamp(n.at) }}{{ n.edited ? ' · Edited' : '' }}</span><span class="nt-tag" v-if="i === 0">LATEST</span></div>
-                    <div class="nt-tools" v-if="canChangeNote(n) && noteEdit?.key !== n.key"><button type="button" @click="noteEdit = { key: n.key, text: n.text }" :disabled="busy">Edit</button><button type="button" @click="deleteNote(n)" :disabled="busy">Delete</button></div></div>
+                    <div class="nt-tools" v-if="canChangeNote(n) && noteEdit?.key !== n.key"><button type="button" title="Edit note" aria-label="Edit note" @click="noteEdit = { key: n.key, text: n.text }" :disabled="busy"><Icon name="pencil" /></button><button type="button" title="Delete note" aria-label="Delete note" @click="deleteNote(n)" :disabled="busy"><Icon name="trash" /></button></div></div>
                   <p v-if="noteEdit?.key !== n.key">{{ n.text }}</p>
                   <template v-else>
                     <textarea class="input nt-edit" v-model="noteEdit.text" rows="3" aria-label="Edit note" @keydown.esc.stop.prevent="noteEdit = null"></textarea>
@@ -1290,9 +1290,9 @@ export default {
     .nt p { margin: 4px 0 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .nt-av { width: 32px; height: 32px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex: none; }
     .nt-body { flex: 1; min-width: 0; }
-    .nt-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px 12px; flex-wrap: wrap; }
-    .nt-tools { display: flex; gap: 4px; }
-    .nt-tools button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+    .nt-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px 12px; }
+    .nt-tools { display: flex; gap: 4px; flex: none; margin: -4px -6px 0 0; }
+    .nt-tools button { border: 0; background: none; color: var(--accent); font-size: 16px; line-height: 1; cursor: pointer; width: 34px; height: 34px; padding: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
     .nt-tools button:hover { background: var(--accent-soft); }
     .nt.latest .nt-tools button { color: #b03a22; } .nt.latest .nt-tools button:hover { background: #fdecc8; }
     .nt-edit { width: 100%; margin-top: 8px; resize: vertical; line-height: 1.45; }

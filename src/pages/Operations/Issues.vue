@@ -435,7 +435,6 @@ import { audit, friendlyError } from '@/lib/finance-data.js';
 import { stateFor } from '@/lib/states.js';
 import { scoped, getScoped, canSee, isDirectorMe } from '@/lib/property-scope.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService.js';
-import { auth } from '@/lib/firebase.js';
 import { askConfirm } from '@/lib/confirm.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import UploadFile from '@/components/UploadFile.vue';
@@ -1313,7 +1312,7 @@ export default {
       callIssueWebhook({ id, event }).catch(e => { console.error('Issue webhook:', e); toast.warn('Ticket saved, but the webhook was not called. ' + e.message); });
     },
     // 10 Dec 2026 (Khairul): when people are put on a ticket, they are told it is theirs, the property's other Maintenance
-    // staff get a "CC" notice, and one email goes To the people with Maintenance in CC (api/issue-mail.js).
+    // staff get a "CC" notice. Bell and push only: the Google script email was removed on 28 Dec 2026.
     async assignNotices(t, added, assignees, where) {
       if (!added?.length) return;
       this.tellPeople(t, added, `${t.id} is yours: ${t.title}`, `${myLabel} put you on "${t.title}" (${where}).`);
@@ -1321,8 +1320,6 @@ export default {
         const taken = new Set(assignees.map(p => p.uid)), names = assignees.map(p => p.name).join(', ');
         const cc = (await maintenanceStaff(t.propertyId)).map(p => p.uid).filter(u => !taken.has(u));
         this.tellPeople(t, cc, `CC: ${t.id} is assigned to ${names}`, `"${t.title}" (${where}). For your information.`);
-        const r = await fetch('/api/issue-mail', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ id: t.id, added }) });
-        if (!r.ok) toast.warn('Ticket saved, but the email was not sent. ' + ((await r.json().catch(() => ({}))).error || ''));
       } catch (e) { console.error('Ticket notices:', e); toast.warn('Ticket saved, but some notices were not sent.'); }
     },
     // The tag notice leaves Maintenance out when people were picked: they get the "yours" or "CC" message instead

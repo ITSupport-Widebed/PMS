@@ -59,6 +59,11 @@ export const PAGES = [
   { key: 'agreementSetup',   label: 'Agreement Setup (forms, templates, formulas)', group: 'Sales & Leasing', to: ['/Agreements/setup'], viewOnly: true },
   // 4 Dec 2026 (Khairul): reports from the tenant portal (Issues > Tenant requests). Base: read the requests and their chat.
   // Full: reply, make the ticket or decline. Always only their own properties. KEEP IN STEP WITH tenantRequests in the rules.
+  // 28 Dec 2026 (Khairul): Housekeeping and Aircon Service can be given to anyone. These ticks only ADD people: Operations
+  // (and Maintenance for aircon) keep their access by role (canHousekeeping / canAircon). KEEP IN STEP WITH hkAdmin(),
+  // acView() and acEdit() in firestore.rules (Draft 1.87), api/checkouts.js and api/drive.js.
+  { key: 'housekeeping',     label: 'Housekeeping',                  group: 'Site Ops', to: ['/Operations/housekeeping'], viewOnly: true },
+  { key: 'aircon',           label: 'Aircon Service',                group: 'Site Ops', to: ['/Operations/aircon-service'] },
   { key: 'tenantRequests',   label: 'Tenant Requests',               group: 'Site Ops',   to: ['/Operations/tenant-requests'] },
   { key: 'bookingForms',     label: 'Utility Forms & New booking',                 group: 'Site Ops',   to: ['/Operations/booking-forms'], viewOnly: true },
   // 30 Nov 2026: Procurement > Inventory. Base: stock, item pages and the movement log. Full: receive stock, hand items
@@ -85,6 +90,10 @@ export const PAGES = [
   // has it to start; Directors always. Needs an HR account: the page is HR and Directors only.
   // KEEP IN STEP WITH applicationSettings/rejectDesign in firestore.rules (Draft 1.84) and api/apply.js testDesign.
   { key: 'mailDesign',       label: 'Rejection email design',        group: 'Staff Center',     to: [], viewOnly: true },
+  // 28 Dec 2026 (Khairul): Roles and Brand Logos (were Directors only). Off for every role until a Director ticks someone;
+  // only a Director gives out Roles. KEEP IN STEP WITH roles/{rid}, users/{uid} rolesSafe() and brandLogos in the rules.
+  { key: 'roles',            label: 'Roles',                         group: 'Company Settings', to: ['/Settings/roles'] },
+  { key: 'brandLogos',       label: 'Brand Logos',                   group: 'Company Settings', to: ['/Settings/brand-logos'], viewOnly: true },
   // 17 Nov 2026: shown only on the AI Agent role (aiOnly). Everyone else reads these through their role.
   { key: 'aiIssues',         label: 'Issues (tickets and replies)',  group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
   { key: 'aiAnnouncements',  label: 'Announcements',                 group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
@@ -120,7 +129,11 @@ export const ROW_HELP = {
   bookingForms: 'Fill in the utility and property inspection forms, and add new bookings.',
   inventory: 'Base: stock, item pages and the movement log. Full: receive, hand over, count and edit items.',
   qcInspection: 'Fill in the QC site inspection form and download it as a PDF. Nothing is saved.',
-  mailDesign: 'Edit the HTML layout of the rejection email. Only works for HR accounts.'
+  mailDesign: 'Edit the HTML layout of the rejection email. Only works for HR accounts.',
+  housekeeping: 'Plan, requests and settings. Own properties only.',
+  aircon: 'Base: see units and service history. Full: record and edit services. Own properties only. Only Directors delete.',
+  roles: 'Base: see roles. Full: create and edit roles, never their own. Only a Director can give this out.',
+  brandLogos: 'Change the logos used in the app and on PDFs.'
 };
 export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], sub: !!p.sub, help: ROW_HELP[p.key] || '' }));
 // The AI Agent's rows (17 Nov 2026): every page that has a view level (not the Content edit-only rows), plus the AI-only rows.
@@ -128,7 +141,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection', 'mailDesign'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection', 'mailDesign', 'housekeeping', 'aircon', 'roles', 'brandLogos'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -167,8 +180,11 @@ export const rowPerms = row => row.keys.flatMap(k => { const p = PAGES.find(x =>
 export const GROUP_NOTES = {
   'Site Ops': 'Everyone can request items without Inventory access.',
   Accounting: 'Any Accounting page lets them read the finance data. Any Accounting Full lets them change it.',
-  'Staff Center': 'Everyone can read these. Full lets them change the text.'
+  'Staff Center': 'Everyone can read these. Full lets them change the text.',
+  'Company Settings': 'Staff Accounts and Audit Log follow the role and can\'t be ticked.'
 };
+// The rows whose level differs between two tick lists (the "n changes not saved" count).
+export const changedRows = (rows, a, b) => rows.filter(r => rowLevel(a, r) !== rowLevel(b, r)).length;
 
 const both = key => [key + '.view', key + '.edit'];
 
@@ -251,7 +267,7 @@ export function permsOf(me) {
 // Directors (view only for Branch Directors, may change later). KEEP IN STEP WITH bdDenied() in firestore.rules.
 export const BRANCH_DIRECTOR = 'branchDirector';
 export const DIRECTOR_ROLES = ['director', BRANCH_DIRECTOR];
-export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit', 'payMethods.view', 'receiptTpl.view', 'mailDesign.view'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
+export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit', 'payMethods.view', 'receiptTpl.view', 'mailDesign.view', 'roles.view', 'roles.edit', 'brandLogos.view'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
 // dirLike: Director or Branch Director (Director powers; what they see is limited by lib/property-scope.js).
 // isTopDirector: the real Director only (Roles, company-wide settings, making Directors, every branch).
 export const dirLike = me => !!me && DIRECTOR_ROLES.includes(me.role);

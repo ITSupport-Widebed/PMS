@@ -126,10 +126,12 @@ const routes = [
   // Staff accounts and Audit log: Director and HR (Khairul 21 Oct). Never tickable.
   page('/Settings/staff', () => import('./pages/Settings/Staff.vue'), 'Staff Accounts', DH),
   page('/Settings/staff-hr', () => import('./pages/Settings/StaffHR.vue'), 'Staff Accounts', DH, { title: 'HR details' }),
-  page('/Settings/roles', () => import('./pages/Settings/Roles.vue'), 'Roles', D, { topOnly: true }),   // Director only, never tickable
+  page('/Settings/roles', () => import('./pages/Settings/Roles.vue'), 'Roles', [], { perm: 'roles' }),   // Director, or ticked (28 Dec 2026)
   ticked('/Settings/branches', () => import('./pages/Settings/BranchManagement.vue'), 'Branch Management', 'driveFolders'),   // 23 Nov 2026: branches (same access tick)
   ticked('/Settings/states', () => import('./pages/Settings/DriveStates.vue'), 'Google Drive Folders', 'driveFolders'),   // 17 Nov 2026: each state's Drive folder; access tick
-  page('/Settings/brand-logos', () => import('./pages/Settings/BrandLogos.vue'), 'Brand Logos', D, { topOnly: true }),
+  page('/Settings/brand-logos', () => import('./pages/Settings/BrandLogos.vue'), 'Brand Logos', [], { perm: 'brandLogos' }),
+  // 28 Dec 2026: Director only (holds the webhook secret)
+  page('/Settings/webhooks', () => import('./pages/Settings/Webhooks.vue'), 'Webhooks', D, { topOnly: true }),
   page('/Settings/audit-log', () => import('./pages/Settings/AuditLog.vue'), 'Audit Log', DH, { topOnly: true }),
   page('/Settings/appearance', () => import('./pages/Settings/Appearance.vue'), 'Profile & Appearance', ALLOWED_ROLES),
 

@@ -1,4 +1,7 @@
 rules_version = '2';
+// Draft 1.88, 28 Dec 2026: secureConfig (Settings > Webhooks, holds a signing secret). Director only.
+// Draft 1.87, 28 Dec 2026 (Khairul): Housekeeping, Aircon Service, Roles and Brand Logos can be given by tick. Only a
+//   Director gives out Roles; nobody with it edits their own role.
 // Draft 1.86, 28 Dec 2026 (Crane): Tenant Leads assigning. leadTemplates/assign { selfAssign, pics } (Directors write). With Tenant
 //   Leads Full: take a lead nobody has (selfAssign), or assign any lead (the uids in pics). Everything else = 1.85.
 // Draft 1.85, 28 Dec 2026 (Khairul): Swap unit. Bookings Full may move a booking to another unit of its property, clear its
@@ -145,7 +148,7 @@ service cloud.firestore {
     function isTopDirector() { return role() == 'director'; }
     function isBD()       { return role() == 'branchDirector'; }
     function myBranches() { return myRec().get('branches', []); }
-    function bdDenied()   { return ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'payMethods.view', 'receiptTpl.view', 'mailDesign.view']; }
+    function bdDenied()   { return ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'payMethods.view', 'receiptTpl.view', 'mailDesign.view', 'roles.view', 'roles.edit', 'brandLogos.view']; }
     function isIT()       { return role() == 'it'; }
     function isHR()       { return role() == 'hr'; }
     function opsRole()    { return role() == 'operations'; }
@@ -321,6 +324,8 @@ service cloud.firestore {
     // Draft 1.19: the custom role named "Maintenance" (Settings > Roles, any capitals); Aircon Service staff (lib/aircon.js)
     function maintRole()   { return myIssueTag().trim().lower() == 'maintenance'; }
     function airconStaff() { return isDirector() || opsRole() || maintRole(); }
+    function acView() { return airconStaff() || can('aircon.view'); }   // Draft 1.87: or ticked
+    function acEdit() { return airconStaff() || can('aircon.edit'); }
     // Draft 0.80: people tagged on the ticket (assigneeUids) too. Cheap checks first (1000-step limit per request).
     function canSeeIssue(d) { return anyStaff() && (d.raisedByUid == request.auth.uid || request.auth.uid in d.get('assigneeUids', []) || isDirector() || myIssueTag() in d.tags); }
     // Draft 0.80: who works a ticket (In progress, tags, edit, complete): Directors, the tagged roles, the tagged people
@@ -373,13 +378,16 @@ service cloud.firestore {
       }
       // Page ticks, when saved, are a list.
       function permsOk() { return !('perms' in nd()) || nd().perms is list; }
+      // Draft 1.87: only a Director gives out the Roles page (by a person's ticks or by their role's usual pages)
+      function rk(d) { return ('perms' in d ? d.perms : roleDefault(d.role)).toSet().intersection(['roles.view', 'roles.edit'].toSet()); }
+      function rolesSafe() { return rk(nd()).size() == 0 || (resource != null && rk(resource.data).hasAll(rk(nd()))); }
       allow read: if signedIn() && (request.auth.uid == uid || staffAdmin() || isIT());
       // Agreement renewals: everyone picks who is in charge of an agreement from the staff list.
       allow read: if anyStaff();
-      allow create: if permsOk() && (isTopDirector() || (isHR() && !(nd().role in ['director', 'branchDirector'])));
+      allow create: if permsOk() && (isTopDirector() || (isHR() && !(nd().role in ['director', 'branchDirector']) && rolesSafe()));
       // Draft 1.07: Branch Directors add and edit staff only inside their own branches (Branch Directors too); never Directors.
-      allow create: if permsOk() && isBD() && bdStaffOk(nd());
-      allow update: if permsOk() && isBD() && uid != request.auth.uid && bdStaffOk(resource.data) && bdStaffOk(nd());
+      allow create: if permsOk() && isBD() && bdStaffOk(nd()) && rolesSafe();
+      allow update: if permsOk() && isBD() && uid != request.auth.uid && bdStaffOk(resource.data) && bdStaffOk(nd()) && rolesSafe();
       // Draft 1.07: a Branch Director's own property list follows their branches (lib/firebase.js profileOf).
       allow update: if signedIn() && request.auth.uid == uid && changed().hasOnly(['properties']) && isBD()
         && nd().properties is list && bdBranchIdsOk(resource.data.get('branches', []))
@@ -393,7 +401,7 @@ service cloud.firestore {
         || (nd().role == 'director' && nd().get('active', true) == true));
       // HR: anyone except Directors and themselves, and never to Director.
       allow update: if isHR() && permsOk() && uid != request.auth.uid
-        && !(resource.data.role in ['director', 'branchDirector']) && !(nd().role in ['director', 'branchDirector']);
+        && !(resource.data.role in ['director', 'branchDirector']) && !(nd().role in ['director', 'branchDirector']) && rolesSafe();
       // Sign-in stamps lastLoginAt on your own record (Team activity).
       allow update: if signedIn() && !isAI() && request.auth.uid == uid && changed().hasOnly(['lastLoginAt']);
       // Draft 0.63 (lost in a later merge, put back in 0.76): whoever adds a property gets it on their own list.
@@ -417,6 +425,12 @@ service cloud.firestore {
     match /roles/{rid} {
       allow read: if signedIn();
       allow create, update: if isTopDirector() && nd().perms is list && rid != 'director' && rid != 'ai' && rid != 'branchDirector';
+      // Draft 1.87: Roles Full edits other roles, never their own, and can't add or remove the Roles ticks
+      function rk(d) { return d.get('perms', []).toSet().intersection(['roles.view', 'roles.edit'].toSet()); }
+      function rolesEditor() { return can('roles.edit') && rid != role() && !(rid in ['director', 'ai', 'branchDirector']); }
+      allow create: if rolesEditor() && nd().perms is list && rk(nd()).size() == 0;
+      allow update: if rolesEditor() && nd().perms is list && rk(nd()) == rk(resource.data);
+      allow delete: if rolesEditor();
       // Draft 0.74: the AI Agent's pages, view levels only
       allow create, update: if isTopDirector() && rid == 'ai' && nd().perms is list
         && nd().perms.hasOnly(aiViewPerms());
@@ -442,6 +456,11 @@ service cloud.firestore {
     match /config/{docId} {
       allow read: if staff();
       allow write: if isTopDirector();
+    }
+
+    // Draft 1.88: settings with secrets in them. The Director only (the server reads them with the admin key).
+    match /secureConfig/{docId} {
+      allow read, write: if isTopDirector();
     }
 
     // Draft 1.22: claims settings. Every staff member reads it (a new claim starts at Submitted or Checking by it); the Director writes.
@@ -720,7 +739,7 @@ service cloud.firestore {
     // Brand logos: brandLogos/light and brandLogos/dark, a data URL each (<= 512 px). Director edits.
     match /brandLogos/{key} {
       allow read: if anyStaff();
-      allow create, update: if isTopDirector() && key in ['light', 'dark']
+      allow create, update: if can('brandLogos.view') && key in ['light', 'dark']
         && sMax(nd().src, 280000)
         && nd().src.matches('^data:image/(png|webp);base64,.*');
       allow delete: if false;
@@ -731,7 +750,7 @@ service cloud.firestore {
 
     match /properties/{propertyId} {
       allow read: if staff() || portfolioViewer() || isHR();   // Draft 0.74: the AI Agent with Properties Base (portfolioViewer). Draft 0.79: HR again (0.65, lost in a merge)
-      allow get: if maintRole() && propertyId in myRec().get('properties', []);   // Draft 1.19: Aircon Service form, one property at a time
+      allow get: if (maintRole() || canAny(['aircon.view', 'housekeeping.view'])) && propertyId in myRec().get('properties', []);   // Draft 1.19: Aircon Service form, one property at a time
       // Draft 0.77: was `allow write: if portfolioEditor()`, which also let every Portfolio/Accounting editor delete a property.
       allow create: if portfolioEditor();
       allow update: if portfolioEditor() && (!changed().hasAny(['active']) || isDirector());
@@ -774,9 +793,9 @@ service cloud.firestore {
             && nd().airconList.size() <= 20 && nd().airconList.size() == nd().aircons))
         && nd().airconsAt == request.time && nd().airconsBy == request.auth.uid
         && sMax(nd().airconsByName, 80)
-        && airconStaff() && (isDirector() || resource.data.get('propertyId', '') in myRec().get('properties', []));
+        && acEdit() && (isDirector() || resource.data.get('propertyId', '') in myRec().get('properties', []));
       allow read: if staff() || portfolioViewer();
-      allow read: if maintRole() && resource.data.get('propertyId', '') in myRec().get('properties', []);   // Draft 1.19: Aircon Service form (own properties)
+      allow read: if (maintRole() || canAny(['aircon.view', 'housekeeping.view'])) && resource.data.get('propertyId', '') in myRec().get('properties', []);   // Draft 1.19: Aircon Service form (own properties)
       allow create, update: if portfolioEditor();
       allow delete: if isDirector();   // safe delete: the page only offers it for units with no history
       // Operations: no terms (arrangement, fixed rent, fees).
@@ -1159,7 +1178,7 @@ service cloud.firestore {
       allow update: if renoUser() && nd().next == resource.data.next + 1;
     }
     // Draft 1.25: Housekeeping. See the top of this file. KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js.
-    function hkAdmin()   { return isDirector() || opsRole(); }
+    function hkAdmin()   { return isDirector() || opsRole() || can('housekeeping.view'); }   // 1.87: or ticked
     function isHK()      { return role() == 'housekeeping'; }
     function hkProp(pid) { return isDirector() || pid in myRec().get('properties', []); }
     function hkBy(d)     { return d.updatedBy == request.auth.uid && sMax(d.updatedByName, 120) && d.updatedAt == request.time; }
@@ -1201,7 +1220,7 @@ service cloud.firestore {
     }
 
     // Draft 1.55: check-in guides (lib/checkin.js). The tenant portal server reads them.
-    function ciStaff() { return hkAdmin() || (anyStaff() && !isAI() && portfolioViewer()); }   // Draft 1.83
+    function ciStaff() { return isDirector() || opsRole() || (anyStaff() && !isAI() && portfolioViewer()); }   // Draft 1.83
     match /checkInGuides/{gid} {
       allow get: if ciStaff() && (resource == null || hkProp(resource.data.get('propertyId', '')));
       allow list: if ciStaff() && hkProp(resource.data.get('propertyId', ''));
@@ -1275,11 +1294,11 @@ service cloud.firestore {
           && lMax(d.get('airconNames', []), 20)
           && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
       }
-      allow read: if airconStaff() && acProp(resource.data.get('propertyId', ''));
-      allow create: if airconStaff() && acOk(nd()) && acProp(nd().propertyId)
+      allow read: if acView() && acProp(resource.data.get('propertyId', ''));
+      allow create: if acEdit() && acOk(nd()) && acProp(nd().propertyId)
         && nd().createdBy == request.auth.uid && nd().createdAt == request.time;
       // Anyone with access edits; who made it and when never change
-      allow update: if airconStaff() && acProp(resource.data.get('propertyId', '')) && acOk(nd())
+      allow update: if acEdit() && acProp(resource.data.get('propertyId', '')) && acOk(nd())
         && acProp(nd().propertyId) && nd().createdBy == resource.data.createdBy
         && nd().createdByName == resource.data.createdByName && nd().createdAt == resource.data.createdAt;
       allow delete: if isDirector();
@@ -2854,9 +2873,9 @@ service cloud.firestore {
       // Your own records (a list query must filter uid == you). resource == null: "has today's record been made yet?"
       allow read: if hrOrDir() || (anyStaff() && (resource == null || resource.data.uid == request.auth.uid));
       // Draft 1.25: Operations read housekeepers' clock-ins (Housekeeping duty calendar). The query must filter role == 'housekeeping'.
-      allow read: if (isDirector() || opsRole()) && resource != null && resource.data.get('role', '') == 'housekeeping';
+      allow read: if hkAdmin() && resource != null && resource.data.get('role', '') == 'housekeeping';
       // Draft 1.29: and Maintenance staff's clock-ins (the custom role named "Maintenance"). The query must filter role == its id.
-      allow read: if (isDirector() || opsRole()) && resource != null && resource.data.get('role', '') is string
+      allow read: if hkAdmin() && resource != null && resource.data.get('role', '') is string
         && resource.data.get('role', '') != '' && exists(roleDoc(resource.data.role))
         && get(roleDoc(resource.data.role)).data.get('name', '').lower() == 'maintenance';
       // Clock in (Draft 0.52: several per day).

@@ -535,7 +535,7 @@ const AREA = {
   agents: { view: me => any(me, 'agents.view'), write: me => any(me, 'agents.edit') },
   claims: { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
   'claim-slips': { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
-  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || director(me), write: director },
+  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || any(me, 'housekeeping.view'), write: director },
   'cleaning-photos': { write: director },
   'cleaning-reviews': { write: () => false },
   sops: { write: me => can(me, 'sops.edit') },

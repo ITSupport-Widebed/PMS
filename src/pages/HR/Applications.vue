@@ -121,6 +121,8 @@
               <div class="notice error" v-if="missing(sel).length">{{ 'The applicant did not upload: ' + missing(sel).join(', ') + '. The upload may have failed. You can ask them to send it.' }}</div>
             </div>
 
+            <OfferCard v-if="showOffer" :key="sel.id" :app="sel" @view="view" @offer="offering = true" />
+
             <div class="ap-card">
               <h3>HR notes</h3>
               <textarea class="input ap-notes" v-model="notes" maxlength="4000" aria-label="HR notes" placeholder="e.g. Called on 10 Dec, can attend next week"></textarea>
@@ -301,6 +303,8 @@
         </div>
       </div>
     </div>
+    <OfferDialog v-if="offering && sel" :key="sel.id" :app="sel" :stage="st(sel)[0]" :settings="offerSettings" :signature="(emailSettings && emailSettings.signature) || ''" :design="design"
+      @close="offering = false" @preview="previewOffer" />
     <FileViewer ref="viewer" />
   </main>
 </template>
@@ -311,7 +315,9 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import Paged from '@/components/Paged.vue';
 import SkeletonRows from '@/components/SkeletonRows.vue';
 import FileViewer from '@/components/FileViewer.vue';
-import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, loadDesign, sendRejectEmail } from './applications.js';
+import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, loadDesign, sendRejectEmail, loadOfferSettings } from './applications.js';
+import OfferDialog from '@/components/applications/OfferDialog.vue';
+import OfferCard from '@/components/applications/OfferCard.vue';
 import MailPreview from '@/components/MailPreview.vue';
 import { MAIL_LIMITS, rejectMail, validEmail, mailHtml, signatureParts } from '@/lib/application-email.js';
 import { STATUSES, FILE_KINDS, phoneKey, emailKey } from '@/lib/application-fields.js';
@@ -334,10 +340,10 @@ const monthKey = t => { const d = toDate(t); return d ? `${d.getFullYear()}-${St
 
 export default {
   mixins: [liveMixin],
-  components: { LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer, MailPreview },
+  components: { OfferDialog, OfferCard, LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer, MailPreview },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      settings: false, forms: {}, openSec: {}, emailSettings: null, design: '', rej: null, sentOpen: false, limits: MAIL_LIMITS, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, design: '', rej: null, sentOpen: false, offering: false, offerSettings: null, limits: MAIL_LIMITS, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
     // The loaded applications, plus older ones read for "Applied before" or a notification
@@ -346,6 +352,7 @@ export default {
       return [...this.list, ...Object.values(this.older).filter(a => !have.has(a.id))];
     },
     sel() { return this.pool.find(a => a.id === this.selId) || null; },
+    showOffer() { return !!this.sel && (!!(this.sel.offers || []).length || ['offered', 'hired'].includes(this.sel.status)); },
     shown() {
       const q = this.q.trim().toLowerCase(), digits = q.replace(/[^a-z0-9]/g, '');
       return this.list.filter(a => (this.status === 'all' || a.status === this.status)
@@ -437,6 +444,7 @@ export default {
   mounted() {
     loadEmailSettings().then(v => { this.emailSettings = v; }).catch(() => {});   // only used for the preview; the server reads it itself
     loadDesign().then(v => { this.design = v; }).catch(() => {});
+    loadOfferSettings().then(v => { this.offerSettings = v; }).catch(() => {});   // preview only, as above
     this.watchList();
   },
   watch: { '$route.query.id'() { this.openFromQuery(); } },   // a notification clicked while already on this page
@@ -502,6 +510,7 @@ export default {
       this.findEarlier(a);
       this.openSec = {};
       this.sentOpen = false;
+      this.offering = false;
       this.selId = a.id; this.notes = a.notes || ''; this.actErr = '';
       this.form = DEFAULT_FORM;
       loadForm(a.formVersion).then(f => { if (this.selId === a.id) this.form = f; }).catch(e => { this.actErr = friendlyError(e, 'load the questions of this application'); });
@@ -515,6 +524,8 @@ export default {
     async pickStage(key) {
       const a = this.sel, keys = Object.keys(STATUSES).filter(k => k !== 'rejected');
       if (!a || key === a.status) return;
+      // Moving on to Offered with no letter yet opens the offer popup; with one already, it is a plain move
+      if (key === 'offered' && a.status !== 'hired' && !(a.offers || []).length) { this.offering = true; return; }
       if (a.status !== 'rejected' && keys.indexOf(key) < keys.indexOf(a.status)
         && !await askConfirm({ title: `Move back to ${STATUSES[key][0]}?`, message: `${a.ref} is at ${STATUSES[a.status][0]} now.`, confirmText: 'Move back' })) return;
       return this.pickStatus(key);
@@ -596,6 +607,7 @@ export default {
       catch (e) { this.actErr = friendlyError(e, 'save the notes'); }
       this.busy = false;
     },
+    previewOffer(file) { this.$refs.viewer.openLocal(file, file.name); },
     view(f) { this.$refs.viewer.open({ id: f.id, name: f.name, kind: 'applications', download: true }); },
     goTo(path) { this.settings = false; this.$router.push(path); },
     async copyLink() {

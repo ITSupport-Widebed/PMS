@@ -1,6 +1,7 @@
 // The rejection email to an applicant (9 Dec 2026): the standard wording, and how {name} and {position} are filled in.
 // Shared by the settings page (pages/HR/ApplicationEmail.vue), the Reject popup (pages/HR/Applications.vue) and the server (api/apply.js).
 // HR can change the subject and message in HR > Applications > Email settings; it is saved in applicationSettings/rejectEmail.
+// Also the offer email (28 Dec 2026): the same design with its own wording (applicationSettings/offerEmail).
 // Plain data and functions: no imports.
 
 export const DEFAULT_REJECT = {
@@ -21,6 +22,25 @@ export const DEFAULT_REJECT = {
 export const MAIL_LIMITS = { subject: 150, body: 3000 };
 export const PLACEHOLDERS = [['{name}', "the applicant's name"], ['{position}', 'the position they applied for']];
 
+export const DEFAULT_OFFER = {
+  badge: 'JOB OFFER',
+  title: 'Your Offer from Widebed',
+  subject: 'Your offer from Widebed',
+  body: [
+    'Dear {name},',
+    '',
+    'We are pleased to offer you the {position} role at Widebed. Your offer letter is attached.',
+    '',
+    'Please reply by {replyBy}.',
+    '',
+    'Yours sincerely,',
+    'Widebed HR Team'
+  ].join('\n')
+};
+export const OFFER_LIMITS = { badge: 30, title: 80 };
+export const OFFER_PLACEHOLDERS = [...PLACEHOLDERS, ['{startDate}', 'the start date'], ['{replyBy}', 'the date to reply by']];
+export const OFFER_MB = 5;   // the offer letter, a PDF
+
 const one = v => String(v ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
 
 // What the person gets: the saved wording (or the standard one) with their name and position put in
@@ -33,6 +53,20 @@ export const rejectMail = (settings, who) => ({
   subject: fillTemplate(settings?.subject || DEFAULT_REJECT.subject, who).replace(/[\r\n]+/g, ' ').slice(0, MAIL_LIMITS.subject),
   text: fillTemplate(settings?.body || DEFAULT_REJECT.body, who).slice(0, MAIL_LIMITS.body)
 });
+// '2027-02-01' -> '1 February 2027'
+export const offerDay = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? dayText(new Date(`${v}T12:00:00+08:00`)) : '-');
+// who: the application. offer: { startDate, replyBy } as YYYY-MM-DD
+export function offerMail(settings, who, offer = {}) {
+  const fill = (text, max) => fillTemplate(text, who)
+    .replace(/\{startDate\}/gi, () => offerDay(offer.startDate))
+    .replace(/\{replyBy\}/gi, () => offerDay(offer.replyBy)).slice(0, max);
+  return {
+    badge: fill(settings?.badge || DEFAULT_OFFER.badge, OFFER_LIMITS.badge),
+    title: fill(settings?.title || DEFAULT_OFFER.title, OFFER_LIMITS.title),
+    subject: fill(settings?.subject || DEFAULT_OFFER.subject, MAIL_LIMITS.subject).replace(/[\r\n]+/g, ' '),
+    text: fill(settings?.body || DEFAULT_OFFER.body, MAIL_LIMITS.body)
+  };
+}
 // The signature card is an uploaded picture, kept as a data URL (made small in the browser before saving)
 export const SIGNATURE_MAX = 400000;   // characters; the rules allow the same
 export function signatureParts(url) {
@@ -46,7 +80,8 @@ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
 export const DESIGN_MAX = 20000;   // characters; the rules allow the same
 export const HTML_MAX = 30000;     // the Apps Script cuts anything longer
 export const DESIGN_TAGS = [['{message}', "HR's message (required)"], ['{name}', "the applicant's name"], ['{position}', 'the position'],
-  ['{appliedOn}', 'the date they applied'], ['{signatureCard}', 'the signature card picture']];
+  ['{appliedOn}', 'the date they applied'], ['{signatureCard}', 'the signature card picture'],
+  ['{badge}', 'the small label in the header'], ['{title}', 'the header title'], ['{details}', 'the table rows (position and dates)']];
 // The logo is loaded from the live site (public/logo-mark.png); some mail apps hide it until the reader allows pictures
 export const STANDARD_DESIGN = `<div style="background:#f1f4f9;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#1c2430">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e3e8f0;border-top:6px solid #e8714f;border-collapse:separate;border-radius:10px;overflow:hidden">
@@ -58,15 +93,14 @@ export const STANDARD_DESIGN = `<div style="background:#f1f4f9;padding:24px 12px
     </tr></table>
   </td></tr>
   <tr><td style="padding:22px 30px;background:#fdf4f0;border-bottom:1px solid #f3d9d0">
-    <span style="display:inline-block;background:#b23f1d;color:#ffffff;border-radius:99px;font-size:11px;font-weight:bold;letter-spacing:1px;padding:4px 12px">APPLICATION UPDATE</span>
-    <div style="font-size:22px;font-weight:bold;margin-top:12px">Your Job Application</div>
+    <span style="display:inline-block;background:#b23f1d;color:#ffffff;border-radius:99px;font-size:11px;font-weight:bold;letter-spacing:1px;padding:4px 12px">{badge}</span>
+    <div style="font-size:22px;font-weight:bold;margin-top:12px">{title}</div>
     <div style="font-size:14px;color:#56606f;margin-top:4px">{position}</div>
   </td></tr>
   <tr><td style="padding:28px 30px;font-size:14px;line-height:1.6">
     {message}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-top:1px solid #e5e9f0;margin-top:22px;font-size:14px">
-      <tr><td width="120" style="padding:10px 0;border-bottom:1px solid #e5e9f0;color:#6b7484">Position</td><td style="padding:10px 0;border-bottom:1px solid #e5e9f0">{position}</td></tr>
-      <tr><td style="padding:10px 0;border-bottom:1px solid #e5e9f0;color:#6b7484">Applied on</td><td style="padding:10px 0;border-bottom:1px solid #e5e9f0">{appliedOn}</td></tr>
+      {details}
     </table>
     {signatureCard}
   </td></tr>
@@ -87,16 +121,22 @@ const dayText = v => {
   const d = v?.toDate ? v.toDate() : v;
   return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' }) : '-';
 };
-// The finished email. who: the application (name, position, receivedAt). cid:card is the picture attached by the Apps Script.
-export function mailHtml(text, { design, who = {}, withCard = false } = {}) {
+const rowHtml = ([label, value], i) => `<tr><td${i ? '' : ' width="120"'} style="padding:10px 0;border-bottom:1px solid #e5e9f0;color:#6b7484">${label}</td><td style="padding:10px 0;border-bottom:1px solid #e5e9f0">${value}</td></tr>`;
+// The finished email. offer: { badge, title, startDate, replyBy } for the offer email, else the rejection wording. who: the application (name, position, receivedAt). cid:card is the picture attached by the Apps Script.
+export function mailHtml(text, { design, who = {}, withCard = false, offer = null } = {}) {
+  const position = esc(one(who.position) || '-');
+  const rows = [['Position', position], ...(offer ? [['Start date', offerDay(offer.startDate)], ['Reply by', offerDay(offer.replyBy)]] : [['Applied on', dayText(who.receivedAt)]])];
   const values = {
     message: String(text).split(/\n{2,}/).map(p => `<p style="margin:0 0 16px">${esc(p).replace(/\n/g, '<br>')}</p>`).join(''),
     name: esc(one(who.name) || 'Applicant'),
-    position: esc(one(who.position) || '-'),
+    position,
+    badge: esc(offer ? one(offer.badge) || DEFAULT_OFFER.badge : 'APPLICATION UPDATE'),
+    title: esc(offer ? one(offer.title) || DEFAULT_OFFER.title : 'Your Job Application'),
+    details: rows.map(rowHtml).join(''),
     appliedon: dayText(who.receivedAt),
     signaturecard: withCard ? '<img src="cid:card" alt="Widebed HR contact card" width="480" style="display:block;width:100%;max-width:480px;height:auto;margin-top:24px;border:0">' : ''
   };
   // One pass, so a tag typed inside the message stays as it is
-  return designOf(design).replace(/\{(message|name|position|appliedOn|signatureCard)\}/gi, (m, k) => values[k.toLowerCase()]);
+  return designOf(design).replace(/\{(message|name|position|appliedOn|signatureCard|badge|title|details)\}/gi, (m, k) => values[k.toLowerCase()]);
 }
 export const validEmail = v => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(v || '').trim());

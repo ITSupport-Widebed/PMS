@@ -68,6 +68,27 @@ export async function saveDesign(me, html) {
   audit(b, me, { action: 'application.emailDesign', entity: 'applicationSettings/rejectDesign', changes: [{ field: 'design', old: null, new: html ? 'changed' : 'standard' }] });
   await b.commit();
 }
+// ---- The offer (28 Dec 2026). The server writes it; see api/apply.js ----
+export async function loadOfferSettings() {
+  const d = await getDoc(doc(db, 'applicationSettings', 'offerEmail'));
+  return d.exists() ? d.data() : null;
+}
+export async function saveOfferSettings(me, data) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'applicationSettings', 'offerEmail'), { badge: data.badge, title: data.title, subject: data.subject, body: data.body, ...stamp(me) });
+  audit(b, me, { action: 'application.emailSettings', entity: 'applicationSettings/offerEmail', changes: [{ field: 'offerEmail', old: null, new: 'changed' }] });
+  await b.commit();
+}
+// The PDF goes straight from the browser to HR's Drive; returns { id, name, size }
+export async function uploadOfferLetter(id, file) {
+  const { uploadUrl } = await call({ id, step: 'start', name: file.name, size: file.size }, 'offerUpload');
+  const r = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file });
+  if (!r.ok) throw new Error(`The file did not upload (${r.status}). Try again.`);
+  const up = await r.json();
+  return (await call({ id, step: 'done', fileId: up.id }, 'offerUpload')).file;
+}
+export const makeOffer = (id, data) => call({ id, ...data }, 'offer');
+export const sendOfferEmail = (id, offerId, mail) => call({ id, offerId, ...mail }, 'offerSend');
 export const testDesign = html => call({ html }, 'testDesign');
 // Emails the applicant of a rejected application (the server checks everything again)
 // mail: { subject, text } edited for this applicant; left out = the template

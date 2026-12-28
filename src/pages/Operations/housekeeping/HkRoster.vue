@@ -21,7 +21,7 @@
           <MonthPicker v-else key="m" v-model="month" :ahead="24" />
         </Transition>
         <button type="button" class="btn btn-sm hk-now" @click="view === 'week' ? thisWeek() : thisMonth()"
-                :disabled="view === 'week' ? monday === mondayOf(today) : month === today.slice(0, 7)">
+                :disabled="view === 'week' ? monday === sundayOf(today) : month === today.slice(0, 7)">
           <span :class="{ out: view !== 'week' }">This week</span><span :class="{ out: view !== 'month' }">This month</span>
         </button>
       </div>
@@ -32,14 +32,15 @@
           <button type="button" :class="{ on: view === 'month' }" :aria-pressed="String(view === 'month')" @click="setView('month')">Month</button>
         </div>
         <Transition name="hk-fade">
-          <button type="button" class="btn btn-sm" v-if="view === 'week'" :disabled="busy" @click="copyLast()">Copy last week</button>
+          <button type="button" class="btn btn-sm" v-if="SHOW_ROSTER && view === 'week'" :disabled="busy" @click="copyLast()">Copy last week</button>
         </Transition>
-        <button type="button" class="btn btn-sm hk-clear" v-if="view === 'month'" :disabled="busy || loading" @click="clearMonth()">Clear month</button>
-        <button type="button" class="btn btn-sm btn-primary" @click="openAdd([])">+ Add duty</button>
+        <button type="button" class="btn btn-sm hk-clear" v-if="SHOW_ROSTER && view === 'month'" :disabled="busy || loading" @click="clearMonth()">Clear month</button>
+        <button type="button" class="btn btn-sm btn-primary" v-if="SHOW_ROSTER" @click="openAdd([])">+ Add duty</button>
       </div>
     </div>
     <div class="notice error" v-show="error">{{ error }}</div>
     <div class="notice warn" v-show="actualError">{{ actualError }}</div>
+    <div class="notice warn" v-show="leaveError">{{ leaveError }}</div>
 
     <!-- 8 Dec 2026 (redesign A): week summary and the colour key, above the table -->
     <template v-if="view === 'week'">
@@ -50,11 +51,10 @@
         </div>
       </div>
       <div class="small hk-plegend">
-        <span><i class="dot ok"></i>Clocked in where planned</span>
-        <span><i class="dot late"></i>Late or not in yet</span>
-        <span><i class="dot miss"></i>Somewhere else or no clock-in</span>
-        <span v-if="cfg.slots.length"><i class="hk-shift">{{ shortShift(cfg.slots[0].id) }}</i>Half day</span>
-        <span>Click a cell to change that person's day. Click a date to open it in Today.</span>
+        <span><i class="dot ok"></i>On time</span>
+        <span><i class="dot late"></i>Late</span>
+        <span><i class="dot miss"></i>No clock-in</span>
+        <span>Click a date to open it in Today.</span>
       </div>
     </template>
 
@@ -71,26 +71,27 @@
           <!-- Layout B (1 Dec 2026): date + count pill, then the pictures 4 a row (no overlap), cleanings at the bottom -->
           <div class="hk-mtop">
             <b>{{ +d.slice(8, 10) }}</b>
-            <span class="hk-pill" v-if="onDay(d).length" :title="onDay(d).length + ' on duty'">{{ onDay(d).length }}</span>
+            <span class="hk-pill" v-if="onDuty(d).length" :title="onDuty(d).length + ' on duty'">{{ onDuty(d).length }}</span>
           </div>
-          <div class="hk-faces" v-if="onDay(d).length">
-            <span class="hk-face" v-for="p in onDay(d).slice(0, onDay(d).length > 12 ? 11 : 12)" :key="p.uid" :class="actual(p.uid, d).state">
+          <div class="small muted" v-if="holidayName(d)">{{ holidayName(d) }}</div>
+          <div class="hk-faces" v-if="onDuty(d).length">
+            <span class="hk-face" v-for="p in onDuty(d).slice(0, onDuty(d).length > 12 ? 11 : 12)" :key="p.uid" :class="att(p, d).state">
               <Avatar :uid="p.uid" :name="p.name" :role="p.role || 'housekeeping'" :size="24" />
             </span>
-            <span class="hk-face hk-face-more" v-if="onDay(d).length > 12">+{{ onDay(d).length - 11 }}</span>
+            <span class="hk-face hk-face-more" v-if="onDuty(d).length > 12">+{{ onDuty(d).length - 11 }}</span>
           </div>
-          <div class="hk-dcount hk-mclean" v-if="jobsOn(d)">{{ jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') }}</div>
+          <div class="hk-dcount hk-mclean" v-if="SHOW_ROSTER && jobsOn(d)">{{ jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') }}</div>
           <!-- On hover: names only. Click the day for the full list (popup below). -->
-          <div class="hk-pop" v-if="openDay === d && onDay(d).length">
+          <div class="hk-pop" v-if="openDay === d && onDuty(d).length">
             <div class="hk-pop-head">
               <b>{{ dayLabel(d) }}</b>
-              <span class="hk-pop-sub">{{ onDay(d).length + ' on duty' }}</span>
+              <span class="hk-pop-sub">{{ onDuty(d).length + ' on duty' }}</span>
             </div>
-            <div class="hk-pop-name-row" v-for="p in onDay(d)" :key="p.uid">
+            <div class="hk-pop-name-row" v-for="p in onDuty(d)" :key="p.uid">
               <Avatar :uid="p.uid" :name="p.name" :role="p.role || 'housekeeping'" :size="22" />
               <span>{{ p.name }}</span>
             </div>
-            <div class="hk-pop-hint">Click the day to see properties and edit.</div>
+            <div class="hk-pop-hint">Click the day to open it.</div>
           </div>
         </div>
       </template>
@@ -107,7 +108,7 @@
             <th v-for="d in days" :key="d" :class="{ today: d === today }" :data-label="dayLabel(d)">
               <button type="button" class="hk-dayhead" @click="openDayView(d)" :title="'Open ' + dayLabel(d) + ' in Today'">{{ dayLabel(d) }}</button>
               <span class="pill red hk-todaytag" v-if="d === today">Today</span>
-              <div class="hk-dcount">{{ jobsOn(d) ? jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') : 'No cleanings' }}</div>
+              <div class="hk-dcount" v-if="SHOW_ROSTER">{{ jobsOn(d) ? jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') : 'No cleanings' }}</div>
             </th>
           </tr>
         </thead>
@@ -117,9 +118,22 @@
             <td class="hk-name">
               <div class="hk-who">
                 <Avatar :uid="p.uid" :name="p.name" :role="p.role || (p.maint ? maintRole : 'housekeeping')" :size="32" />
-                <span class="hk-who-t"><b>{{ p.name }}</b><span>{{ (p.maint ? 'Maintenance · ' : '') + weekDaysText(p.uid) }}</span></span>
+                <span class="hk-who-t"><b>{{ p.name }}</b><span>{{ SHOW_ROSTER ? (p.maint ? 'Maintenance · ' : '') + weekDaysText(p.uid) : (p.maint ? 'Maintenance' : 'Housekeeping') }}</span></span>
               </div>
             </td>
+            <template v-if="!SHOW_ROSTER">
+              <td v-for="d in days" :key="d" class="hk-att" :class="[att(p, d).kind, { today: d === today }]" :data-label="dayLabel(d)">
+                <span class="hk-att-off" v-if="att(p, d).label">{{ att(p, d).label }}</span>
+                <span class="hk-att-leave" v-if="att(p, d).leave">{{ att(p, d).leave }}</span>
+                <div class="hk-att-ses" v-for="(x, i) in att(p, d).sessions" :key="i">
+                  <div v-for="(st, k) in x.stops" :key="k" class="hk-att-stop" :class="{ visit: k }">
+                    <b><i class="dot" :class="x.state" v-if="!k"></i>{{ st.time }}</b><span>{{ st.place }}</span>
+                  </div>
+                </div>
+                <span class="hk-att-note" :class="att(p, d).state" v-if="att(p, d).note"><i class="dot" :class="att(p, d).state"></i>{{ att(p, d).note }}</span>
+              </td>
+            </template>
+            <template v-else>
             <td v-for="d in days" :key="d" class="hk-cell" :class="{ today: d === today, off: !planned(p.uid, d).length }" :data-label="dayLabel(d)">
               <button type="button" class="hk-cell-btn" @click="openEdit(p, d)" :aria-label="'Edit duty of ' + p.name + ' on ' + dayLabel(d)" :title="actual(p.uid, d).text || ''">
                 <template v-if="planned(p.uid, d).length">
@@ -135,9 +149,13 @@
                 </template>
               </button>
             </td>
+            </template>
           </tr>
         </tbody>
-        <tfoot v-if="people.length">
+        <tfoot v-if="people.length && !SHOW_ROSTER">
+          <tr><td>Clocked in</td><td v-for="d in days" :key="d" class="hk-foot" :data-label="dayLabel(d)">{{ clockedText(d) }}</td></tr>
+        </tfoot>
+        <tfoot v-else-if="people.length">
           <tr><td>Staff on duty</td><td v-for="d in days" :key="d" class="hk-foot" :data-label="dayLabel(d)">{{ dutyOn(d) }}</td></tr>
           <tr><td>Properties covered</td><td v-for="d in days" :key="d" class="hk-foot" :data-label="dayLabel(d)">
             <span class="pill" :class="coverFor(d).y === 0 ? 'grey' : coverFor(d).x === coverFor(d).y ? 'green' : 'red'">{{ coverFor(d).y === 0 ? '–' : coverFor(d).x + '/' + coverFor(d).y }}</span></td></tr>
@@ -145,12 +163,12 @@
       </table>
     </div>
     </Transition>
-    <div class="small hk-legend" v-if="view === 'week'">
+    <div class="small hk-legend" v-if="SHOW_ROSTER && view === 'week'">
       <span>Properties covered counts properties that have a cleaning request or staff that day.</span>
     </div>
-    <div class="small hk-legend" v-else>
-      <span><i class="dot ok"></i> On time, where planned</span><span><i class="dot late"></i> Late</span>
-      <span><i class="dot miss"></i> Not on location or no clock-in</span><span>Point at a day to see who is on duty. Click it to open it in Today.</span>
+    <div class="small hk-legend" v-else-if="view === 'month'">
+      <span><i class="dot ok"></i> On time</span><span><i class="dot late"></i> Late</span>
+      <span><i class="dot miss"></i> No clock-in</span><span>Point at a day to see who is on duty. Click it to open it in Today.</span>
     </div>
     </template>
 
@@ -637,14 +655,20 @@ import { useSession } from '@/stores/session.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
-import { clock, loadConfig as loadAttendanceCfg, DEFAULT_CFG as ATT_DEFAULT } from '@/pages/HR/attendance.js';
+import { clock, loadConfig as loadAttendanceCfg, DEFAULT_CFG as ATT_DEFAULT, loadHolidays, holidayFor, sessionStops } from '@/pages/HR/attendance.js';
+import { loadSchedules, planFor } from '@/pages/HR/workdays.js';
+import { loadLeaveTypes, typeLabel } from '@/pages/HR/leave.js';
+import { db } from '@/lib/firebase.js';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 
 // Minutes since midnight now, Malaysia time
 const nowMinMY = () => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m; };
 import { loadRoster, saveRosterDay, tellDuties, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel, capOf, slotCap, usedFor, ruleText, setDayCapacity } from '@/lib/cleaning.js';
 import { maintenanceRoleId } from '@/lib/maintenance.js';
 
-// 1 Dec 2026: month calendars start on Sunday (week view stays Monday to Sunday)
+// 28 Dec 2026: the table shows attendance. The roster's table parts stay in the code, switched off here.
+const SHOW_ROSTER = false;
+// 28 Dec 2026: the week view and month calendars start on Sunday (`monday` holds the week's first day, now a Sunday)
 const sundayOf = ymd => addDays(ymd, -(isoDow(ymd) % 7));
 // Every day from the Sunday on or before the 1st of the month (YYYY-MM) to the Saturday on or after its last day
 function monthGrid(ym) {
@@ -671,7 +695,7 @@ export default {
     const today = myDay();
     let view = 'week';
     try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
-    return { openCheckouts: 0, today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, dayQ: '', dayFilter: 'all', selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
+    return { openCheckouts: 0, today, view, monday: sundayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, dayQ: '', dayFilter: 'all', selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false, SHOW_ROSTER, attBase: null, holidays: {}, leaveMap: {}, leaveError: '', attKey: '', actualKey: '',
       capF: { mode: '', hard: 2, offset: 0 }, capBusy: false, capErr: '',
       dp: { open: false, tab: 'day', cal: today.slice(0, 7), year: +today.slice(0, 4), ys: +today.slice(0, 4) - 5 }, MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
   },
@@ -785,6 +809,7 @@ export default {
     // (clock-ins are loaded for the days shown only); otherwise totals for the week.
     weekKpis() {
       if (this.view !== 'week') return [];
+      if (!SHOW_ROSTER) return this.attKpis;
       const days = this.days, ppl = this.people, inWeek = days.includes(this.today);
       const withDuty = ppl.filter(p => days.some(d => this.planned(p.uid, d).length)).length;
       const dutyDays = days.reduce((n, d) => n + this.dutyOn(d), 0);
@@ -806,6 +831,36 @@ export default {
       out.push({ label: 'Cleanings this week', value: jobs, sub: !jobs ? 'none booked' : gaps ? gaps + ' with no staff' : 'all have staff', tone: gaps ? 'red' : '' });
       let missed = 0;
       for (const d of days) if (d <= this.today) for (const p of ppl) if (['miss', 'diff'].includes(this.actual(p.uid, d).state)) missed++;
+      out.push({ label: 'Missed clock-ins', value: missed, sub: 'this week so far', tone: missed ? 'red' : '' });
+      return out;
+    },
+    // What leave and holidays are read for: the days shown and the people listed
+    leaveKey() { return this.loadKey + '|' + this.people.map(p => p.uid).join(','); },
+    attReady() { return !!this.attBase && this.attKey === this.leaveKey; },
+    // One entry per person per day shown: { kind, label, leave, sessions, note, state, working, on }
+    attMap() {
+      const out = {};
+      for (const p of this.people) for (const d of this.days) out[`${p.uid}_${d}`] = this.attOf(p, d);
+      return out;
+    },
+    // The four cards above the attendance week table
+    attKpis() {
+      if (!this.attReady) return [];
+      const ppl = this.people, past = this.days.filter(d => d <= this.today);
+      const count = (d, f) => ppl.filter(p => f(this.att(p, d))).length;
+      const sum = (days, f) => days.reduce((n, d) => n + count(d, f), 0);
+      const missed = sum(past, a => a.state === 'miss');
+      const out = [];
+      if (this.days.includes(this.today)) {
+        const working = count(this.today, a => a.working);
+        out.push({ label: 'Working today', value: working, sub: 'of ' + ppl.length + ' staff', tone: '' });
+        out.push({ label: 'Clocked in today', value: count(this.today, a => a.sessions.length), sub: 'of ' + working + ' working', tone: 'green' });
+        out.push({ label: 'On leave today', value: count(this.today, a => a.leave), sub: '', tone: '' });
+      } else {
+        out.push({ label: 'Working days', value: sum(this.days, a => a.working), sub: 'all staff', tone: '' });
+        out.push({ label: 'Days clocked in', value: sum(past, a => a.sessions.length), sub: 'this week', tone: 'green' });
+        out.push({ label: 'Leave days', value: sum(this.days, a => a.leave), sub: 'this week', tone: '' });
+      }
       out.push({ label: 'Missed clock-ins', value: missed, sub: 'this week so far', tone: missed ? 'red' : '' });
       return out;
     },
@@ -849,6 +904,7 @@ export default {
   watch: {
     capKey: { handler() { const n = this.capNow; this.capF = { mode: n.override ? n.mode : '', hard: n.hard, offset: n.offset }; this.capErr = ''; }, immediate: true },
     loadKey: { handler() { this.openDay = ''; this.load(); }, immediate: true },
+    leaveKey: { handler() { this.loadAttendance(); }, immediate: true },
     '$route.query.day': { handler(d) { this.showDay(d); }, immediate: true },
     // Add duty: a property taken off also takes off its units
     'add.props'(props) { if (this.add) this.add.units = this.add.units.filter(id => props.includes(this.units.find(u => u.id === id)?.propertyId)); },
@@ -881,9 +937,9 @@ export default {
       } catch (e) { this.capErr = e.message && !e.code ? e.message : friendlyError(e, 'save the session limit'); }
       this.capBusy = false;
     },
-    dayLabel, weekLabel, mondayOf, weekOf, monthGrid, shiftMonth, monthName,
+    dayLabel, weekLabel, mondayOf, sundayOf, weekOf, monthGrid, shiftMonth, monthName,
     move(n) { this.monday = addDays(this.monday, n); },
-    thisWeek() { this.monday = mondayOf(this.today); },
+    thisWeek() { this.monday = sundayOf(this.today); },
     thisMonth() { this.month = this.today.slice(0, 7); },
     // Maintenance staff (the custom role named "Maintenance" on Settings > Roles). None if that role doesn't exist.
     // Runs once; load() waits for it so Maintenance clock-ins can be read with the role id.
@@ -899,8 +955,8 @@ export default {
     // Switching keeps you near the same dates: week -> the month of that Monday, month -> this week if in that month, else its first week
     setView(v) {
       if (v === this.view) return;
-      if (v === 'month') this.month = this.monday.slice(0, 7);
-      else this.monday = this.today.slice(0, 7) === this.month ? mondayOf(this.today) : mondayOf(this.month + '-01');
+      if (v === 'month') this.month = addDays(this.monday, 3).slice(0, 7);
+      else this.monday = this.today.slice(0, 7) === this.month ? sundayOf(this.today) : sundayOf(this.month + '-01');
       this.view = v;
       try { localStorage.setItem('hkRosterView', v); } catch { /* storage blocked */ }
     },
@@ -916,7 +972,7 @@ export default {
       if (key === this.loadKey) { this.loading = false; this._loadedKey = key; }
       // Clock-ins: only days up to today have any
       const past = days.filter(d => d <= this.today);
-      if (!past.length) { this.actualMap = {}; return; }
+      if (!past.length) { this.actualMap = {}; this.actualKey = key; return; }
       let a = {};
       try { a = await loadActual(past); }
       catch (e) { this.actualError = 'Clock-ins could not be read (' + friendlyError(e, 'read attendance') + '). Rules Draft 1.25 must be published.'; }
@@ -926,7 +982,57 @@ export default {
         try { const m = await loadActual(past, this.maintRole); for (const k in m) a[k] = [...(a[k] || []), ...m[k]]; this.maintTracked = true; }
         catch (e) { this.maintTracked = false; console.error('Maintenance clock-ins:', e); }
       }
-      if (key === this.loadKey) this.actualMap = a;
+      if (key === this.loadKey) { this.actualMap = a; this.actualKey = key; }
+    },
+    // Work days, holidays and approved leave for the days and people shown
+    async loadAttendance() {
+      const key = this.leaveKey, days = this.days, uids = this.people.map(p => p.uid);
+      try {
+        this._base = this._base || Promise.all([loadAttendanceCfg(), loadSchedules(), loadLeaveTypes()]);
+        const [[cfg, scheds], holidays] = await Promise.all([this._base, loadHolidays(days[0], days[days.length - 1])]);
+        // Only HR and Directors may read other people's leave (the rules' hrOrDir()); nobody else asks for it
+        let failed = false;
+        const lists = await Promise.all((['hr', 'director', 'branchDirector'].includes(me.role) ? uids : []).map(uid => getDocs(query(collection(db, 'attendanceLeave'), where('uid', '==', uid), where('status', '==', 'approved')))
+          .then(snap => snap.docs.map(x => x.data()), e => { console.error('Leave:', e); failed = true; return []; })));
+        if (key !== this.leaveKey) return;
+        const map = {};
+        for (const r of lists.flat()) for (const d of days) if (r.from <= d && d <= r.to) map[`${r.uid}_${d}`] = { type: r.type, half: !!r.halfDay, note: String(r.note || '').trim() };
+        this.leaveMap = map; this.holidays = holidays; this.attBase = { cfg, scheds }; this.attKey = key;
+        this.leaveError = failed ? 'Leave could not be read for everyone.' : '';
+      } catch (e) { this._base = null; this.leaveError = friendlyError(e, 'load work days and holidays'); }
+    },
+    att(p, d) { return this.attMap[`${p.uid}_${d}`]; },
+    // Off and holidays come first (leave counts on working days only, as on HR > Attendance); leave is never a missed clock-in
+    attOf(p, d) {
+      const empty = { kind: '', label: '', leave: '', sessions: [], note: '', state: '', working: false, on: false };
+      if (!this.attReady) return empty;
+      const { cfg, scheds } = this.attBase, k = `${p.uid}_${d}`;
+      const plan = planFor(scheds, cfg, p.uid, p.role || (p.maint ? this.maintRole : 'housekeeping'), d);
+      const hol = holidayFor(this.holidays, d, p.uid), working = plan.work && !hol;
+      const lv = working ? this.leaveMap[k] : null, fullLeave = !!lv && !lv.half;
+      const sessions = (this.actualMap[k] || []).map(x => ({ state: x.late ? 'late' : 'ok', stops: sessionStops(x.rec).map(st => {
+        const pid = propertyOfPlace(st.label, this.cfg.placeMap, this.properties);
+        return { time: clock(st.at), place: pid ? this.propName(pid) : st.sheet };
+      }) }));
+      const out = { ...empty, sessions, working: working && !fullLeave, state: sessions[0]?.state || '' };
+      out.on = sessions.length > 0 || out.working;
+      if (!plan.work && !hol) { out.label = 'Off'; out.kind = sessions.length ? '' : 'off'; }
+      else if (hol) { out.label = 'Holiday: ' + hol; out.kind = sessions.length ? '' : 'holiday'; }
+      if (lv) out.leave = typeLabel(lv.type) + (lv.half ? ' (half day)' : '') + (lv.note ? ' - ' + lv.note : '');
+      // Missed: only once that day's clock-ins have been read, and only for staff whose clock-ins can be read
+      if (!sessions.length && working && !lv && d <= this.today && this.actualKey === this.loadKey && !this.actualError && this.tracked(p.uid)) {
+        const over = d < this.today || this.nowMin > plan.late;
+        out.note = over ? 'No clock-in' : 'Not in yet';
+        out.state = over ? 'miss' : 'late';
+      }
+      return out;
+    },
+    onDuty(d) { return SHOW_ROSTER ? this.onDay(d) : this.people.filter(p => this.att(p, d)?.on); },
+    holidayName(d) { const h = this.holidays[d]; return !SHOW_ROSTER && h ? h.name : ''; },
+    clockedText(d) {
+      if (d > this.today || !this.attReady) return '–';
+      const working = this.people.filter(p => this.att(p, d).working);
+      return working.length ? working.filter(p => this.att(p, d).sessions.length).length + ' of ' + working.length : '–';
     },
     propName(id, fallback = '') { return this.properties.find(p => p.id === id)?.name || fallback || 'Unknown property'; },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg.slots.find(x => x.id === s)?.label || s; },
@@ -947,7 +1053,7 @@ export default {
       if (!ok) { d = this.today; ok = true; }
       if (d === this.dayView) return;
       this.dayErr = ''; this.daySaved = '';
-      if (!this.days.includes(d)) this.monday = mondayOf(d);
+      if (!this.days.includes(d)) this.monday = sundayOf(d);
       this.dayView = d;
     },
     // Save one person's list for the open day. Re-reads the day first so other people's changes are kept.
@@ -1267,6 +1373,20 @@ export default {
 .hk-week { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hk-wk-label { margin-left: 6px; }
 .hk-grid th, .hk-grid td { vertical-align: top; }
+/* 28 Dec 2026: attendance cells. Tall rows that grow downwards with every visit */
+.hk-grid td.hk-att { height: 132px; min-width: 140px; padding: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.hk-grid td.hk-att.off { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--hover) 6px 12px); }
+.hk-grid td.hk-att.holiday { background: var(--hover); }
+.hk-att-off { display: block; color: var(--muted); margin-bottom: 4px; }
+.hk-att-leave { display: inline-block; margin-bottom: 6px; padding: 3px 7px; border-radius: 6px; background: var(--accent-soft); font-weight: 600; }
+.hk-att-ses + .hk-att-ses { margin-top: 9px; padding-top: 7px; border-top: 1px dashed var(--border); }
+.hk-att-stop { display: flex; flex-direction: column; line-height: 1.4; }
+.hk-att-stop b .dot, .hk-att-note .dot { width: 7px; height: 7px; margin-right: 6px; }
+.hk-att-stop span { padding-left: 13px; color: var(--text-2); }
+.hk-att-stop.visit { margin-top: 9px; padding: 7px 0 0 13px; border-top: 1px dashed var(--border); }
+.hk-att-stop.visit span { padding-left: 0; }
+.hk-att-note.miss { color: var(--red); }
+.hk-att-note.late { color: var(--amber); }
 /* 8 Dec 2026 (redesign A): lighter today tint, red line on top of today's date */
 .hk-grid th.today, .hk-grid td.today { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
 .hk-grid thead th.today { box-shadow: inset 0 3px 0 var(--accent); }

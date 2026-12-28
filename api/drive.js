@@ -500,6 +500,11 @@ export async function applicationDrive(ref, sub) {
       if (f.appProperties?.app !== appId || !f.parents?.includes(folderId)) throw new HttpError(403, 'That file is not on this application.');
       return saved(f);
     },
+    // The file itself, to attach it to an email. Only call it for a file uploaded() accepted
+    async bytes(fileId) {
+      if (!SAFE.test(fileId)) throw new HttpError(400, 'Bad request.');
+      return Buffer.from(await (await g(`${API}/files/${fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer());
+    },
     async put({ name, mimeType, bytes, appId }) {
       const url = await open(name, mimeType, bytes.length, appId);
       return saved(await (await g(url, tok, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: bytes })).json());

@@ -79,12 +79,12 @@ const HR_HR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements
   P('Staff Complaints', '/HR/staff-complaints', 'messageAlert'), P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), QC_INSPECTION, ...READING]);
 
 // Director-only pages (never for Branch Directors). KEEP IN STEP WITH meta.topOnly in router.js.
-export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/webhooks', '/Settings/audit-log'];
+export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/audit-log'];
 
 export const NAV = {
   finance: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, ACCOUNTING, PERFORMANCE, HR_STAFF],
   director: [TOP, MY_WORK, PORTFOLIO, LEADS_DIR, OPERATIONS, ACCOUNTING_DIR, PERFORMANCE_ADMIN, HR_DIR,
-    G('Company Settings', 'settings', [{ ...P('Staff Accounts', '/Settings/staff', 'users'), only: canStaffAccounts }, P('Roles', '/Settings/roles', 'userCog'), P('Brand Logos', '/Settings/brand-logos', 'image'), P('Webhooks', '/Settings/webhooks', 'settings'), { ...P('Audit Log', '/Settings/audit-log', 'history'), only: canAuditLog }])],
+    G('Company Settings', 'settings', [{ ...P('Staff Accounts', '/Settings/staff', 'users'), only: canStaffAccounts }, P('Roles', '/Settings/roles', 'userCog'), P('Brand Logos', '/Settings/brand-logos', 'image'), { ...P('Audit Log', '/Settings/audit-log', 'history'), only: canAuditLog }])],
   // Portfolio is view-only for Operations, Procurement and Marketing (no fees, payouts or owner contact details).
   operations: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
   // IT and HR: no Agreements (6 Nov 2026). Pages ticked for them still show (navFor below).

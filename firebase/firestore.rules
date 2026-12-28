@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.90, 28 Dec 2026 (Khairul): secureConfig removed. The issue webhook is set in Vercel, not in the PMS.
 // Draft 1.89, 28 Dec 2026 (Khairul): split page ticks (split.v5, alias()), ticks for special actions, Staff Accounts and
 //   Audit Log by tick. The od and me helpers keep the compiled size down: use them in new rules.
 // Draft 1.88, 28 Dec 2026: secureConfig (Settings > Webhooks, holds a signing secret). Director only.
@@ -475,11 +476,6 @@ service cloud.firestore {
     match /config/{docId} {
       allow read: if staff();
       allow write: if isTopDirector();
-    }
-
-    // Draft 1.88: settings with secrets in them. The Director only (the server reads them with the admin key).
-    match /secureConfig/{docId} {
-      allow read, write: if isTopDirector();
     }
 
     // Draft 1.22: claims settings. Every staff member reads it (a new claim starts at Submitted or Checking by it); the Director writes.

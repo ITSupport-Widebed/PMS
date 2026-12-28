@@ -131,7 +131,6 @@ const routes = [
   ticked('/Settings/states', () => import('./pages/Settings/DriveStates.vue'), 'Google Drive Folders', 'stateFolders'),   // 17 Nov 2026: each state's Drive folder; access tick
   page('/Settings/brand-logos', () => import('./pages/Settings/BrandLogos.vue'), 'Brand Logos', [], { perm: 'brandLogos' }),
   // 28 Dec 2026: Director only (holds the webhook secret)
-  page('/Settings/webhooks', () => import('./pages/Settings/Webhooks.vue'), 'Webhooks', D, { topOnly: true }),
   page('/Settings/audit-log', () => import('./pages/Settings/AuditLog.vue'), 'Audit Log', [], { allow: canAuditLog }),
   page('/Settings/appearance', () => import('./pages/Settings/Appearance.vue'), 'Profile & Appearance', ALLOWED_ROLES),
 

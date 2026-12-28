@@ -1308,7 +1308,7 @@ export default {
       for (const uid of uids || []) if (uid !== me.user.uid)
         notifyUser({ recipientUid: uid, title, message, type: 'issue', refId: t.id, link }).catch(e => console.error('Notification failed:', e));
     },
-    // 28 Dec 2026: the automation app sends the owner and Maintenance emails (Settings > Webhooks)
+    // 28 Dec 2026: the automation app sends the owner and Maintenance emails (api/issue-webhook.js)
     hook(id, event) {
       callIssueWebhook({ id, event }).catch(e => { console.error('Issue webhook:', e); toast.warn('Ticket saved, but the webhook was not called. ' + e.message); });
     },

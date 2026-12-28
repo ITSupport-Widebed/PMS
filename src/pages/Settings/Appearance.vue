@@ -3,8 +3,7 @@
     <div class="page-head">
       <div>
         <h1>Profile &amp; Appearance</h1>
-        <div class="sub">Your account details, and how the PMS looks on your screen.</div>
-      </div>
+        <div class="sub">Your account details, and how the PMS looks on your screen.</div>      </div>
       <div class="preview head-preview">
         <span class="pv-label">Preview</span>
         <button class="btn btn-primary">+ Add line</button>

@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.91, 28 Dec 2026 (Khairul): applicationSettings/offerEmail (the offer email's header, subject and message): HR and
+//   Directors. The offers on an application are written by the server only.
 // Draft 1.90, 28 Dec 2026 (Khairul): secureConfig removed. The issue webhook is set in Vercel, not in the PMS.
 // Draft 1.89, 28 Dec 2026 (Khairul): split page ticks (split.v5, alias()), ticks for special actions, Staff Accounts and
 //   Audit Log by tick. The od and me helpers keep the compiled size down: use them in new rules.
@@ -3189,6 +3191,9 @@ service cloud.firestore {
         && sMax(nd().subject, 150) && sMax(nd().body, 3000);
       allow create, update: if hrOrDir() && id == 'rejectDesign' && can('mailDesign.view')
         && newKeysOnly(['html', 'updatedAt', 'updatedBy', 'updatedByName']) && sMax(nd().html, 20000);
+      allow create, update: if hrOrDir() && id == 'offerEmail'
+        && newKeysOnly(['badge', 'title', 'subject', 'body', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && sMax(nd().badge, 30) && sMax(nd().title, 80) && sMax(nd().subject, 150) && sMax(nd().body, 3000);
       allow delete: if false;
     }
     // Draft 1.51: the application form's questions. applicationForms/current and the saved versions 1, 2, 3...

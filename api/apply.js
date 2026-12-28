@@ -11,6 +11,9 @@
 //   { action: 'checkEmail' }          HR or Director (Bearer token): what passes and what does not for the two email scripts
 //   { action: 'saveForm', form }      HR or Director (Bearer token) -> { version, form }   saves a new version of the questions
 //   { action: 'testDesign', html }    Director, or HR with the 'mailDesign.view' tick: emails a sample to the caller's own address
+//   { action: 'offerUpload', step: 'start'|'done', id, name?, size?, fileId? }   HR or Director: the offer letter PDF into HR's Drive
+//   { action: 'offer', id, fileId, startDate, replyBy, send, subject?, text? }  saves the offer on the application (status Offered) and emails it
+//   { action: 'offerSend', id, offerId, subject?, text? }                       sends, or sends again, the latest offer
 // applications/{id} is written only here, with the service account (FIREBASE_ADMIN_JSON, as api/push.js).
 // Files go to HR's own Google Drive: Job Applications / AP-0001 / Resume | Payslip.
 import { createSign, createHash } from 'node:crypto';
@@ -18,7 +21,7 @@ import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
 import { cleanAnswers, capsAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
-import { rejectMail, validEmail, mailHtml, signatureParts, designProblem, MAIL_LIMITS, HTML_MAX } from '../src/lib/application-email.js';
+import { rejectMail, validEmail, mailHtml, signatureParts, designProblem, offerMail, MAIL_LIMITS, HTML_MAX, OFFER_MB } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -203,10 +206,10 @@ function friendlyScriptError(e, who) {
 }
 
 // Asks HR's Apps Script (hr@widebed.com) to send one email to one applicant
-async function hrScriptMail(payload) {
+async function hrScriptMail(payload, wait = 12000) {
   const url = process.env.DRIVE_HR_SCRIPT_URL, key = process.env.DRIVE_HR_SCRIPT_KEY;
   if (!url || !key) throw new HttpError(500, "HR's Google script is not connected (DRIVE_HR_SCRIPT_URL).");
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), wait);
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'applicantMail', key, ...payload }), signal: stop.signal });
     const j = await r.json().catch(() => null);
@@ -271,6 +274,126 @@ async function testDesign(req, b) {
   return { sent: true, to: me.email };
 }
 
+// ---- HR or Director: the offer letter and its email (28 Dec 2026) ----
+// applications/{id}.offers, oldest first: { id, at, by, byName, file, startDate, replyBy, email, sentAt, sentBy }.
+// Earlier offers are kept. Only the latest one can be emailed.
+const OFFER_FOLDER = 'Offer letter';
+const isDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+async function offerContext(req, b) {
+  const db = await store(), me = {};
+  const uid = await checkHr(req, db, me);
+  const id = String(b.id || '');
+  if (!/^[A-Za-z0-9_-]{6,60}$/.test(id)) throw new HttpError(400, 'Bad request.');
+  const a = await db.get(`applications/${id}`);
+  if (!a) throw new HttpError(404, 'Application not found.');
+  return { db, uid, id, a, user: me.user };
+}
+
+async function offerUpload(req, b) {
+  const { id, a } = await offerContext(req, b);
+  const drive = await applicationDrive(a.ref, OFFER_FOLDER);
+  if (b.step === 'start') {
+    const name = String(b.name || '').replace(/[\\/]/g, '_').slice(-150), size = Number(b.size);
+    if (!/\.pdf$/i.test(name)) throw new HttpError(400, 'The offer letter must be a PDF.');
+    if (!(size > 0 && size <= OFFER_MB * 1024 * 1024)) throw new HttpError(400, `The offer letter must be ${OFFER_MB} MB or less.`);
+    return { uploadUrl: await drive.session({ name, mimeType: 'application/pdf', size, appId: id, origin: req.headers.origin || '' }) };
+  }
+  if (b.step === 'done') return { file: await drive.uploaded(String(b.fileId || ''), id) };
+  throw new HttpError(400, 'Bad request.');
+}
+
+// The wording for this offer: the one edited for this applicant, else the one kept on the offer, else the template
+function offerWording(settings, a, offer, b) {
+  const m = { ...offerMail(settings, a, offer), ...(offer.email || {}) };
+  if (b.subject === undefined && b.text === undefined) return m;
+  const subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim(), text = String(b.text || '').replace(/\r\n/g, '\n').trim();
+  if (!subject || !text) throw new HttpError(400, 'The email needs a subject and a message.');
+  if (subject.length > MAIL_LIMITS.subject || text.length > MAIL_LIMITS.body) throw new HttpError(400, 'The subject or the message is too long.');
+  return { ...m, subject, text };
+}
+
+// An older script would send the email WITHOUT the letter, so its version is asked first
+async function needAttachments() {
+  const url = process.env.DRIVE_HR_SCRIPT_URL, key = process.env.DRIVE_HR_SCRIPT_KEY;
+  if (!url || !key) throw new HttpError(500, "HR's Google script is not connected (DRIVE_HR_SCRIPT_URL).");
+  const probe = await probeScript(url, key);
+  const version = Number(/^mail-(\d+)/.exec(probe.data?.version || '')?.[1] || 0);
+  if (version < 4) throw new HttpError(502, probe.data || probe.current === false
+    ? "The email was not sent: HR's Google script has the old code and cannot attach files. Replace Code.gs and deploy a new version."
+    : "The email was not sent: HR's Google script did not answer. HR > Applications > Email settings > Check the connections shows more.");
+}
+
+async function sendOffer(db, uid, id, a, offer, m) {
+  if (!validEmail(a.email)) throw new HttpError(400, 'This applicant did not give a valid email address.');
+  await needAttachments();
+  const drive = await applicationDrive(a.ref, OFFER_FOLDER);
+  const bytes = await drive.bytes(offer.file.id);
+  const s = await db.get('applicationSettings/rejectEmail');   // the signature card is shared with the rejection email
+  const card = signatureParts(s?.signature);
+  const design = (await db.get('applicationSettings/rejectDesign'))?.html;
+  const look = { who: a, withCard: !!card, offer: { ...offer, badge: m.badge, title: m.title } };
+  let html = mailHtml(m.text, { design, ...look });
+  if (html.length > HTML_MAX) html = mailHtml(m.text, look);
+  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text, html, ...(card ? { image: card } : {}),
+    attachment: { name: offer.file.name, data: bytes.toString('base64') } }, 40000);
+  await db.transaction(async (read, write) => {
+    const offers = ((await read(`applications/${id}`)).offers || []).map(o => (o.id === offer.id ? { ...o, email: m, sentAt: new Date(), sentBy: uid } : o));
+    write(`applications/${id}`, { offers }, ['offers']);
+  });
+}
+
+// The offer is saved even when the email then fails: { offerId, sent, error }
+async function trySend(db, uid, id, a, offer, m) {
+  try { await sendOffer(db, uid, id, a, offer, m); return { offerId: offer.id, sent: true }; }
+  catch (e) {
+    if (!e.status) console.error('[apply] offer email', e);
+    return { offerId: offer.id, sent: false, error: e.status ? e.message : 'The email was not sent. Try again.' };
+  }
+}
+
+async function offer(req, b) {
+  const { db, uid, id, a, user } = await offerContext(req, b);
+  const startDate = String(b.startDate || ''), replyBy = String(b.replyBy || '');
+  if (!isDay(startDate) || !isDay(replyBy)) throw new HttpError(400, 'Pick the start date and the reply-by date.');
+  const send = b.send === true;
+  if (send && !validEmail(a.email)) throw new HttpError(400, 'This applicant did not give a valid email address.');
+  const drive = await applicationDrive(a.ref, OFFER_FOLDER);
+  const file = await drive.uploaded(String(b.fileId || ''), id);
+  if (file.size > OFFER_MB * 1024 * 1024) throw new HttpError(400, `The offer letter must be ${OFFER_MB} MB or less.`);
+  if ((await drive.bytes(file.id)).subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpError(400, 'That file is not a PDF.');
+  const settings = await db.get('applicationSettings/offerEmail');
+  const m = send ? offerWording(settings, a, { startDate, replyBy }, b) : null;
+  const byName = String(user.name || user.displayName || '');
+  const record = await db.transaction(async (read, write) => {
+    const now = new Date(), cur = await read(`applications/${id}`);
+    const offers = cur.offers || [];
+    const before = offers.find(o => o.file?.id === file.id);
+    if (before) return before;   // pressed twice: the same letter is one offer
+    const o = { id: newId(), at: now, by: uid, byName, file, startDate, replyBy, email: m, sentAt: null, sentBy: null };
+    const data = { offers: [...offers, o], updatedAt: now, updatedBy: uid, updatedByName: byName };
+    const moves = !['offered', 'hired'].includes(cur.status);
+    if (moves) Object.assign(data, { status: 'offered', history: [...(cur.history || []), { status: 'offered', at: now, by: uid, byName }] });
+    write(`applications/${id}`, data, Object.keys(data));
+    write(`auditLog/${newId()}`, { at: now, uid, userName: byName, role: user.role, action: 'application.offer', entity: `applications/${id}`, propertyId: null, month: null,
+      changes: [{ field: moves ? 'status' : 'offer', old: moves ? cur.status : null, new: moves ? 'offered' : 'revised' }], reason: '' });
+    return o;
+  });
+  if (!send) return { offerId: record.id, sent: false };
+  if (record.sentAt) return { offerId: record.id, sent: true, already: true };
+  return trySend(db, uid, id, a, record, m);
+}
+
+async function offerSend(req, b) {
+  const { db, uid, id, a } = await offerContext(req, b);
+  const latest = (a.offers || [])[(a.offers || []).length - 1];
+  if (!latest || latest.id !== String(b.offerId || '')) throw new HttpError(409, 'Only the latest offer can be sent.');
+  if (latest.sentAt) return { offerId: latest.id, sent: true, already: true };
+  if (a.status === 'rejected') throw new HttpError(409, 'This application is rejected.');
+  const settings = await db.get('applicationSettings/offerEmail');
+  return trySend(db, uid, id, a, latest, offerWording(settings, a, latest, b));
+}
+
 // ---- HR or Director: "Check the connections" on the Email settings page. Shows what passes and what does not; no secret is shown. ----
 const maskedId = u => { try { const m = /\/s\/([^/]+)\/exec/.exec(new URL(u).pathname); return m ? `${m[1].slice(0, 6)}...${m[1].slice(-4)}` : 'an unusual address'; } catch { return 'not a valid address'; } };
 async function probeScript(url, key) {
@@ -291,7 +414,7 @@ async function checkEmail(req) {
   const db = await store();
   await checkHr(req, db);
   const sets = [
-    { who: 'HR', name: 'HR script (hr@widebed.com): sends the rejection email', url: process.env.DRIVE_HR_SCRIPT_URL, key: process.env.DRIVE_HR_SCRIPT_KEY, uv: 'DRIVE_HR_SCRIPT_URL', kv: 'DRIVE_HR_SCRIPT_KEY' },
+    { who: 'HR', name: 'HR script (hr@widebed.com): sends the emails to applicants', url: process.env.DRIVE_HR_SCRIPT_URL, key: process.env.DRIVE_HR_SCRIPT_KEY, uv: 'DRIVE_HR_SCRIPT_URL', kv: 'DRIVE_HR_SCRIPT_KEY' },
     { who: 'company', name: 'Company script (support@widebed.com): sends the note to HR', url: process.env.DRIVE_SCRIPT_URL, key: process.env.DRIVE_SCRIPT_KEY, uv: 'DRIVE_SCRIPT_URL', kv: 'DRIVE_SCRIPT_KEY' }
   ];
   const groups = [];
@@ -460,7 +583,7 @@ export default async function handler(req, res) {
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > 400000) throw new HttpError(413, 'That is too much text.');
     const b = JSON.parse(raw || '{}');
-    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail, checkEmail, testDesign }[b.action];
+    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail, checkEmail, testDesign, offerUpload, offer, offerSend }[b.action];
     if (!run) throw new HttpError(400, 'Unknown action.');
     res.status(200).json(await run(req, b));
   } catch (e) {

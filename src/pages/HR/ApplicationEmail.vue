@@ -11,7 +11,12 @@
     <div class="loading-bar" v-if="loading" role="status" aria-label="Loading"></div>
 
     <template v-if="!loading">
-      <section class="card ae-card">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" :class="{ on: tab === 'reject' }" :aria-selected="String(tab === 'reject')" @click="pickTab('reject')">Rejection email</button>
+        <button type="button" role="tab" :class="{ on: tab === 'offer' }" :aria-selected="String(tab === 'offer')" @click="pickTab('offer')">Offer email</button>
+      </div>
+      <OfferSettings ref="offer" v-show="tab === 'offer'" :design="design" :signature="d.signature" />
+      <section class="card ae-card" v-show="tab === 'reject'">
         <div class="ae-head">
           <div>
             <h3>Rejection email</h3>
@@ -98,6 +103,7 @@
 // Saved in applicationSettings/rejectEmail (rules Draft 1.53); the server (api/apply.js, action rejectEmail) reads it when HR rejects.
 import { loadEmailSettings, saveEmailSettings, checkEmailConnections, loadDesign } from './applications.js';
 import MailPreview from '@/components/MailPreview.vue';
+import OfferSettings from '@/components/applications/OfferSettings.vue';
 import { can } from '@/lib/access.js';
 import { DEFAULT_REJECT, MAIL_LIMITS, PLACEHOLDERS, SIGNATURE_MAX, rejectMail, mailHtml } from '@/lib/application-email.js';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -108,10 +114,11 @@ import { useSession } from '@/stores/session.js';
 const me = useSession();
 
 export default {
-  components: { MailPreview },
+  components: { MailPreview, OfferSettings },
   data() { return { design: '', checking: false, checkErr: '', groups: [], loading: true, err: '', saving: false, saved: false, reading: false, d: { enabled: true, subject: '', body: '', signature: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
   computed: {
     dirty() { return JSON.stringify(this.d) !== this.snap; },
+    tab() { return this.$route.query.tab === 'offer' ? 'offer' : 'reject'; },
     preview() { return rejectMail(this.d, { name: 'Ahmad bin Abdullah', position: 'Site Supervisor' }); },
     previewHtml() {
       return mailHtml(this.preview.text, { design: this.design, who: { name: 'Ahmad bin Abdullah', position: 'Site Supervisor', receivedAt: new Date() }, withCard: !!this.d.signature })
@@ -120,7 +127,7 @@ export default {
     canDesign() { return ['hr', 'director'].includes(me.role) && can(me, 'mailDesign.view'); }
   },
   async mounted() {
-    this.stay = e => { if (this.dirty) { e.preventDefault(); e.returnValue = ''; } };
+    this.stay = e => { if (this.dirty || this.$refs.offer?.dirty) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', this.stay);
     loadDesign().then(v => { this.design = v; }).catch(() => {});   // the preview falls back to the standard design
     try {
@@ -131,9 +138,10 @@ export default {
   },
   beforeUnmount() { window.removeEventListener('beforeunload', this.stay); },
   async beforeRouteLeave() {
-    if (this.dirty && !await askConfirm({ title: 'Leave without saving?', message: 'Your changes to the email are not saved.', confirmText: 'Leave', danger: true })) return false;
+    if ((this.dirty || this.$refs.offer?.dirty) && !await askConfirm({ title: 'Leave without saving?', message: 'Your changes to the email are not saved.', confirmText: 'Leave', danger: true })) return false;
   },
   methods: {
+    pickTab(tab) { this.$router.replace({ query: tab === 'offer' ? { tab } : {} }); },
     async runCheck() {
       this.checking = true; this.checkErr = ''; this.groups = [];
       try { this.groups = (await checkEmailConnections()).groups; }

@@ -238,7 +238,7 @@ export async function loadActual(days, role = 'housekeeping') {
     const snap = await getDocs(query(collection(db, 'attendance'), where('role', '==', role), where('date', 'in', part)));
     for (const d of snap.docs) {
       const r = d.data(), k = `${r.uid}_${r.date}`;
-      (out[k] = out[k] || []).push({ place: String(r.clockInPlace || '').trim(), inArea: r.clockInInArea, clockIn: r.clockIn || null, clockOut: r.clockOut || null, session: r.session || 1, late: r.late === true || r.status === 'late' });
+      (out[k] = out[k] || []).push({ place: String(r.clockInPlace || '').trim(), inArea: r.clockInInArea, clockIn: r.clockIn || null, clockOut: r.clockOut || null, session: r.session || 1, late: r.late === true || r.status === 'late', rec: r });
     }
   }
   for (const k in out) out[k].sort((a, b) => a.session - b.session);

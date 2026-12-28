@@ -49,12 +49,12 @@ function doPost(e) {
       out = { ok: true };
     } else if (body.action === 'ping') {
       // Used by HR > Applications > Email settings > "Check the connections". Only answers when the key is right; shows no secret.
-      var info = { ok: true, version: 'mail-3', project: ScriptApp.getScriptId().slice(0, 6) + '...', notifyTo: !!props.getProperty('NOTIFY_TO'), driveFolder: !!props.getProperty('ROOT_FOLDER_ID') };
+      var info = { ok: true, version: 'mail-4', project: ScriptApp.getScriptId().slice(0, 6) + '...', notifyTo: !!props.getProperty('NOTIFY_TO'), driveFolder: !!props.getProperty('ROOT_FOLDER_ID') };
       try { info.account = Session.getEffectiveUser().getEmail(); } catch (accErr) { info.account = ''; }
       try { info.mailLeft = MailApp.getRemainingDailyQuota(); } catch (mailErr) { info.mailError = String((mailErr && mailErr.message) || mailErr).slice(0, 160); }
       out = info;
     } else if (body.action === 'applicantMail') {
-      // One email to ONE applicant, from this account (HR's). The PMS only asks for it when HR rejects an application and ticks the box.
+      // One email to ONE applicant, from this account (HR's). The PMS asks for it when HR rejects an application, or sends an offer with its letter.
       var addr = String(body.to || '').trim();
       if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(addr)) throw new Error('That is not one email address.');
       var subj = String(body.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 150);
@@ -72,6 +72,14 @@ function doPost(e) {
       var img = body.image;
       if (html && img && /^image\/(jpeg|png)$/.test(img.type) && String(img.data || '').length <= 400000) {
         mail.inlineImages = { card: Utilities.newBlob(Utilities.base64Decode(img.data), img.type, 'signature') };
+      }
+      // The offer letter: one PDF, up to about 5 MB
+      var att = body.attachment;
+      if (att) {
+        var data = String(att.data || '');
+        if (!data || data.length > 7200000) throw new Error('The attachment is missing or too big.');
+        var fileName = String(att.name || 'Offer letter.pdf').replace(/[\r\n\\/]+/g, ' ').slice(0, 150);
+        mail.attachments = [Utilities.newBlob(Utilities.base64Decode(data), 'application/pdf', fileName)];
       }
       MailApp.sendEmail(mail);
       props.setProperty('APPLICANT_MAIL', JSON.stringify({ day: day, n: used + 1 }));

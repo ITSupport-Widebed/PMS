@@ -156,7 +156,7 @@ const routes = [
   { path: '/apply', component: () => import('./pages/HR/ApplyForm.vue'), meta: { public: true, title: 'Job application' } },
   page('/HR/company-property', () => import('./pages/HR/CompanyProperty.vue'), 'Company Property', DH),   // 16 Dec 2026
   page('/HR/applications', () => import('./pages/HR/Applications.vue'), 'Applications', DH),
-  page('/HR/applications/email', () => import('./pages/HR/ApplicationEmail.vue'), 'Applications', DH),
+  page('/HR/applications/email', () => import('./pages/HR/ApplicationEmail.vue'), 'Applications', DH, { keepTabs: true }),
   // 24 Dec 2026: the rejection email's HTML design. HR with the tick, and Directors.
   page('/HR/applications/design', () => import('./pages/HR/ApplicationDesign.vue'), 'Applications', DH, { allow: me => ['hr', 'director'].includes(me.role) && can(me, 'mailDesign.view') }),
   page('/HR/applications/form', () => import('./pages/HR/FormBuilder.vue'), 'Applications', DH),   // keeps "Applications" lit in the sidebar

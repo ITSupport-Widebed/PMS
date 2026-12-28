@@ -5,7 +5,7 @@
     <div class="page-head">
       <div>
         <h1>Staff Accounts</h1>
-        <div class="sub">Director and HR. Invite staff, set their role and which pages they can view or edit, and turn accounts off when someone leaves.</div>
+        <div class="sub">Invite staff, set their role and which pages they can view or edit, and turn accounts off when someone leaves.</div>
       </div>
       <button class="btn info-btn" type="button" @click="rolesOpen = true" aria-label="What each role can do" title="What each role can do">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
@@ -15,7 +15,7 @@
     <!-- HR details (IC, position, salary) is its own page, StaffHR.vue (5 Nov 2026) -->
     <div class="tabs">
       <RouterLink to="/Settings/staff" class="on">Accounts</RouterLink>
-      <RouterLink to="/Settings/staff-hr">HR details</RouterLink>
+      <RouterLink to="/Settings/staff-hr" v-if="hrSide">HR details</RouterLink>
     </div>
     <!-- Properties (12 Nov 2026): staff see only the properties on their record, so everyone needs at least one -->
     <div class="notice error no-state-note" v-if="noStateCount">
@@ -35,8 +35,8 @@
       </div>
       <OptionPicker v-model="roleFilter" :options="roleOptions" label="Filter by role" />
       <div class="head-tools push">
-        <button class="btn" @click="openLogs()">Logs</button>
-        <button class="btn btn-primary" data-tour="staff-add" @click="openAdd()">+ Add staff</button>
+        <button class="btn" v-if="canSeeLogs" @click="openLogs()">Logs</button>
+        <button class="btn btn-primary" v-if="canEditStaff" data-tour="staff-add" @click="openAdd()">+ Add staff</button>
       </div>
     </div>
 
@@ -129,7 +129,7 @@
         <!-- 17 Nov 2026: the short tags on the staff list -->
         <div><b><span class="tag hk-tag">U</span> Username</b><span>Signs in with a username and password instead of an email (Housekeeping).</span></div>
         <div><b><span class="tag custom-tag">CA</span> Custom access</b><span>This person's page access was changed from their role's usual pages.</span></div>
-        <div><b>Page access</b><span>Each role starts with its usual access. For any page you can pick None, View or Full for one person. Statement Approvals, Staff accounts, Audit log and complaints always follow the role.</span></div>
+        <div><b>Page access</b><span>Each role starts with its usual access. For any page you can pick None, View or Full for one person. Statement Approvals and the HR pages always follow the role.</span></div>
       </div>
         <div class="modal-foot"><button class="btn" @click="rolesOpen = false">Close</button></div>
       </div>
@@ -201,13 +201,13 @@
                   <div class="pw-row">
                     <input class="input" id="sNewPw" :type="panel.showPw ? 'text' : 'password'" v-model="panel.newPassword" autocomplete="new-password" :disabled="cantEdit">
                     <button type="button" class="btn" @click="panel.showPw = !panel.showPw">{{ panel.showPw ? 'Hide' : 'Show' }}</button>
-                    <button type="button" class="btn btn-primary" @click="setNewPassword()" :disabled="panel.busy || cantEdit || !panel.newPassword">Set password</button>
+                    <button type="button" class="btn btn-primary" @click="setNewPassword()" v-if="hrSide" :disabled="panel.busy || cantEdit || !panel.newPassword">Set password</button>
                   </div>
                   <span class="help">For when they forget it. Works straight away; tell them the new one in person.</span>
                 </div>
-                <button type="button" class="btn" v-else @click="sendReset()" :disabled="panel.busy">Send password reset email</button>
+                <button type="button" class="btn" v-else-if="hrSide" @click="sendReset()" :disabled="panel.busy">Send password reset email</button>
                 <!-- 26 Nov 2026: 5 wrong passwords lock sign-in for 15 minutes (api/login-guard.js); Directors and HR can lift it now -->
-                <div class="field" style="margin-top:12px">
+                <div class="field" style="margin-top:12px" v-if="hrSide">
                   <button type="button" class="btn" @click="unlockSignIn()" :disabled="panel.busy">Unlock sign-in</button>
                   <span class="help">After 5 wrong passwords, sign-in is locked for 15 minutes. This lifts the lock straight away.</span>
                 </div>
@@ -253,7 +253,7 @@
               </div>
               <span class="help">Starts with the role's usual access. View lets them open and read the page; Full also lets them change it. A change here is for this person only and is marked. Changing the role resets these.</span>
               <AccessEditor v-model="panel.perms" :rows="accessRows" :notes="groupNotes" :base="rolePerms" :disabled="cantEdit" :locked="lockedRows" :included="includedRows" :copy-options="copyOptions" />
-              <span class="help">Always open for everyone: Dashboard, Issues, Playbook, SOPs, Raise a Complaint and Profile. Statement Approvals, Staff accounts, Audit log and complaints can't be ticked: they follow the role.</span>
+              <span class="help">Always open for everyone: Dashboard, Issues, Playbook, SOPs, Raise a Complaint and Profile. Statement Approvals and the HR pages can't be ticked: they follow the role.</span>
             </div>
             <p class="help" v-else-if="panel.role === 'director'">A Director can open and change every page.</p>
             <p class="help" v-else-if="panel.role === 'branchDirector'">A Branch Director can open and change every page a Director can, for their own branches only. Roles, Brand Logos, the Audit log and company-wide settings (booking settings, Agreement Setup, What's New, Playbook and SOP editing) stay with the Directors.</p>
@@ -263,7 +263,7 @@
           <div class="drawer-foot">
             <span class="unsaved" v-if="unsaved">{{ `${unsaved} access ${unsaved === 1 ? 'change' : 'changes'} not saved` }}</span>
             <button class="btn" @click="close()">Cancel</button>
-            <button class="btn" :class="changedStatus && !panel.active ? 'btn-danger' : 'btn-primary'" type="submit" form="staffForm" :disabled="panel.busy || locked(panel.original || {})">{{ panel.busy ? 'Saving…'
+            <button class="btn" :class="changedStatus && !panel.active ? 'btn-danger' : 'btn-primary'" type="submit" form="staffForm" :disabled="panel.busy || !canEditStaff || locked(panel.original || {})">{{ panel.busy ? 'Saving…'
               : panel.mode === 'add' ? (panel.kind === 'hk' ? 'Add housekeeper' : 'Send invite') : changedStatus ? (panel.active ? 'Save and turn back on' : 'Save and turn off') : 'Save changes' }}</button>
           </div>
         </aside>
@@ -287,6 +287,7 @@ import { useSession } from '@/stores/session.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import AccessEditor from '@/components/AccessEditor.vue';
 import { isMaintenanceRole } from '@/lib/aircon.js';
+import { directorGivenLocks, includedByRole, canEditStaff, canAuditLog, DIRECTOR_GIVEN } from '@/lib/access.js';
 import { STATES, statesOf, statesText } from '@/lib/states.js';
 import StaffPropertiesField from '@/components/StaffPropertiesField.vue';
 import { loadBranches, loadTesting } from '@/lib/branches.js';
@@ -344,7 +345,7 @@ function audit(batch, action, uid, changes, reason) {
 }
 
 export default {
-  components: { OptionPicker, StaffPropertiesField },
+  components: { OptionPicker, StaffPropertiesField, AccessEditor },
   // 4 Dec 2026 (lib/drafts.js): the Add / Edit account panel comes back with what was changed, plus the filters.
   // Passwords are never kept.
   draft: {
@@ -391,25 +392,26 @@ export default {
     roleOptions() { return [{ value: '', label: 'All roles' }, ...[...this.ROLES, AI_ROLE].map(r => ({ value: r, label: ROLE_LABEL[r] || r }))]; },
     // AI Agent (16 Nov 2026): only a Director gives it
     // 24 Nov 2026: only a Director makes Directors; Branch Directors also make Branch Directors (their own branches only); HR neither
-    roleChoices() { return me.role === 'director' ? [...this.ROLES, AI_ROLE] : this.ROLES.filter(r => r !== 'director' && (r !== 'branchDirector' || me.role === 'branchDirector')); },
+    roleChoices() { return me.role === 'director' ? [...this.ROLES, AI_ROLE] : this.ROLES.filter(r => r !== 'director' && (r !== 'branchDirector' || me.role === 'branchDirector') && (r !== 'hr' || this.hrSide)); },
+    // 28 Dec 2026: Directors and HR run Staff accounts by role; others by tick, never HR or Director accounts or HR details
+    hrSide() { return ['director', 'branchDirector', 'hr'].includes(me.role); },
+    canEditStaff() { return canEditStaff(me); },
+    canSeeLogs() { return canAuditLog(me); },
     // The role's usual levels, to mark rows changed for this person
     rolePerms() { return presetOf(this.panel.role); },
     accessRows() { return ACCESS_ROWS; },
     groupNotes() { return GROUP_NOTES; },
     // Only a Director gives out Roles (28 Dec 2026; rules rolesSafe())
-    lockedRows() { return me.role === 'director' ? {} : { roles: 'Only a Director can change this' }; },
+    lockedRows() { return directorGivenLocks(me); },
     // What the role has by its name, whatever is ticked (lib/aircon.js, lib/cleaning-access.js)
-    includedRows() {
-      const r = this.panel.role;
-      return { ...(r === 'operations' ? { housekeeping: 'view' } : {}), ...(r === 'operations' || isMaintenanceRole(r) ? { aircon: 'edit' } : {}) };
-    },
+    includedRows() { return includedByRole(this.panel.role, isMaintenanceRole(this.panel.role)); },
     copyOptions() {
       return this.ROLES.filter(r => r !== 'director' && r !== 'branchDirector' && r !== this.panel.role).map(r => ({ value: r, label: ROLE_LABEL[r], perms: presetOf(r) }));
     },
     unsaved() { return this.panel.mode === 'edit' && this.panel.before ? changedRows(ACCESS_ROWS, this.panel.perms, this.panel.before) : 0; },
     // True when the ticks in the panel differ from the role's usual pages.
     panelCustom() { return !samePerms(this.panel.perms || [], presetOf(this.panel.role)); },
-    cantEdit() { return this.panel.isMe || this.locked(this.panel.original || {}); },
+    cantEdit() { return this.panel.isMe || !this.canEditStaff || this.locked(this.panel.original || {}); },
     // Account status as saved, and whether the panel changes it
     wasActive() { return this.panel.original ? this.panel.original.active !== false : true; },
     changedStatus() { return this.panel.mode === 'edit' && this.panel.active !== this.wasActive; },
@@ -527,7 +529,7 @@ export default {
     // HR manages staff accounts too, but can't touch Directors or make anyone a Director (the rules refuse it as well).
     // 24 Nov 2026: Directors and Branch Directors are changed by a Director only; a Branch Director only staff in their own branches
     // A Branch Director may change Branch Directors inside their own branches (24 Nov 2026), never Directors.
-    locked(u) { return me.role !== 'director' && (u.role === 'director' || (u.role === 'branchDirector' && me.role !== 'branchDirector') || (me.role === 'branchDirector' && !!u.id && !inMyBranches(u))); },
+    locked(u) { return me.role !== 'director' && ((u.role === 'hr' && !['hr', 'branchDirector'].includes(me.role)) || u.role === 'director' || (u.role === 'branchDirector' && me.role !== 'branchDirector') || (me.role === 'branchDirector' && !!u.id && !inMyBranches(u))); },
 
     // kind 'hk' = a housekeeper: username and password instead of an email (17 Nov 2026)
     openAdd(kind = 'staff') {
@@ -568,7 +570,7 @@ export default {
       const perms = noTicks ? [] : cleanPerms(p.perms);
       const custom = !noTicks && !samePerms(perms, presetOf(p.role));
       const had = p.original ? permsOf(p.original) : [];
-      if (me.role !== 'director' && !noTicks && perms.some(x => (x === 'roles.view' || x === 'roles.edit') && !had.includes(x))) { p.tab = 'perms'; return p.error = 'Only a Director can give out the Roles page. Choose another role or set Roles to None.'; }
+      if (me.role !== 'director' && !noTicks && perms.some(x => DIRECTOR_GIVEN.includes(x.split('.')[0]) && !had.includes(x))) { p.tab = 'perms'; return p.error = 'Only a Director can give out Roles, Staff Accounts or Audit Log.'; }
       const branches = [...new Set(p.branches || [])].sort();   // 9 Dec 2026: Directors may have branches too (a label only)
       // Branch Directors (24 Nov 2026): their properties are their branches' properties (rules allow 3 branches at most)
       const properties = p.role === 'director' ? [] : p.role === 'branchDirector'

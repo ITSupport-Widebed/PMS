@@ -14,7 +14,7 @@ export const isMaintenanceRole = role => !!role && (CUSTOM_ROLES[role]?.name || 
 const byRole = me => dirLike(me) || me.role === 'operations' || isMaintenanceRole(me.role);
 export const canAircon = me => !!me?.role && (byRole(me) || can(me, 'aircon.view'));
 export const canEditAircon = me => !!me?.role && (byRole(me) || can(me, 'aircon.edit'));
-export const canDeleteAircon = me => dirLike(me);
+export const canDeleteAircon = me => !!me?.role && can(me, 'airconDelete.view');
 
 // Next service: 6 months after the last one, 'YYYY-MM-DD'. A day the month doesn't have goes to its last day (31 Aug -> 28/29 Feb).
 export const SERVICE_MONTHS = 6;

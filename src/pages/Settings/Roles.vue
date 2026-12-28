@@ -34,7 +34,7 @@
         </tbody>
       </table>
     </div>
-    <p class="note">New roles can sign in, see their Dashboard, Issues, Agreements, Playbook and the staff HR pages, plus every page given access below. The AI Agent only reads: each page is None or View, never Full, and it can't open the PMS screens. Statement Approvals, Staff accounts, Audit log and complaints can't be ticked. Role-wide notifications only reach the built-in roles for now.</p>
+    <p class="note">New roles can sign in, see their Dashboard, Issues, Agreements, Playbook and the staff HR pages, plus every page given access below. The AI Agent only reads: each page is None or View, never Full, and it can't open the PMS screens. Statement Approvals and the HR pages can't be ticked. Role-wide notifications only reach the built-in roles for now.</p>
 
     <template v-if="panelOpen">
       <div>
@@ -120,6 +120,7 @@ import { askConfirm } from '@/lib/confirm.js';
 import { useSession } from '@/stores/session.js';
 import AccessEditor from '@/components/AccessEditor.vue';
 import { isMaintenanceRole } from '@/lib/aircon.js';
+import { directorGivenLocks, includedByRole } from '@/lib/access.js';
 import { roleColor } from '@/lib/avatars.js';
 import { ACCESS_ROWS, AI_ROWS, AI_GROUP_NOTES, cleanAiPerms, GROUP_NOTES, PRESETS, cleanPerms, samePerms, pageCount, can, changedRows, AI_ROLE } from '@/lib/access.js';
 
@@ -173,12 +174,12 @@ export default {
       return this.panel.id === me.role ? 'You can\'t change your own role.' : 'Only a Director can change this role.';
     },
     editorNotes() { return this.panel.isAi ? { ...GROUP_NOTES, ...AI_GROUP_NOTES } : GROUP_NOTES; },
-    lockedRows() { return this.isDirectorMe ? {} : { roles: 'Only a Director can change this' }; },
+    lockedRows() { return directorGivenLocks(me); },
     // What the role has by its name, whatever is ticked (lib/aircon.js, lib/cleaning-access.js)
     includedRows() {
       const id = this.panel.id;
       if (this.panel.isAi || !id) return {};
-      return { ...(id === 'operations' ? { housekeeping: 'view' } : {}), ...(id === 'operations' || isMaintenanceRole(id) ? { aircon: 'edit' } : {}) };
+      return includedByRole(id, isMaintenanceRole(id));
     },
     copyOptions() {
       if (this.panel.isAi) return [];

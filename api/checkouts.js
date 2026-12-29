@@ -36,7 +36,7 @@ export default async function handler(req, res) {
     const rows = new Map();   // one per unit, even when eZee and an offline booking both end today
     // Check-outs first, so a unit that also has a guest arriving tomorrow shows once, as a check-out
     for (const [list, source, kind] of [[ezeeOut, 'eZee', 'checkout'], [offOut, 'Offline', 'checkout'], [ezeeNext, 'eZee', 'makeup'], [offNext, 'Offline', 'makeup']]) {
-      for (const b of list.filter(live)) {
+      for (const b of list.filter(x => live(x) && !x.fromPms)) {
         const k = unitKey(b);
         if (!b.propertyId || rows.has(k) || (mine && !mine.has(b.propertyId))) continue;
         const job = jobOf[`${kind}|${k}`];

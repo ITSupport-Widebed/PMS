@@ -836,7 +836,7 @@ export default {
         if (k in this.bookedMap) continue;
         this.bookedMap = { ...this.bookedMap, [k]: undefined };
         const [propertyId, unitId] = k.split('|'), list = [], from = monthsAhead(-1, 1)[0] + '-01';
-        const keep = (x, id, no, ezeeNo = '') => { if (x.status !== 'cancelled' && !x.removedByHand && !x.supersededBy && x.arrival && (x.departure || x.arrival) >= from) list.push({ id, no, ezeeNo, from: x.arrival, to: x.departure || x.arrival }); };
+        const keep = (x, id, no, ezeeNo = '') => { if (x.status !== 'cancelled' && !x.removedByHand && !x.supersededBy && !x.fromPms && x.arrival && (x.departure || x.arrival) >= from) list.push({ id, no, ezeeNo, from: x.arrival, to: x.departure || x.arrival }); };
         await Promise.all([
           getDocs(query(collection(db, 'offlineBookings'), where('propertyId', '==', propertyId), where('unitId', '==', unitId)))
             .then(s => s.docs.forEach(d => keep(d.data(), d.id, d.data().bookingNo || d.id))).catch(e => console.warn('Booked dates (offline):', e.code || e.message)),
@@ -1414,7 +1414,7 @@ export default {
         const ez = await getDocs(query(collection(db, 'bookings'), where('propertyId', '==', b.propertyId), where('unitId', '==', b.unitId), where('departureMonth', 'in', months.slice(0, 30))));
         // 24 Nov 2026: the eZee booking of this same reservation (an eZee row opened here) is the same stay, not a clash
         const own = String(b.ezeeNo || '').trim();
-        for (const d of ez.docs) if (hit(d.data()) && !(own && d.data().reservationNo === own)) return { no: d.data().reservationNo || d.id, arrival: d.data().arrival, departure: d.data().departure };
+        for (const d of ez.docs) if (!d.data().fromPms && hit(d.data()) && !(own && d.data().reservationNo === own)) return { no: d.data().reservationNo || d.id, arrival: d.data().arrival, departure: d.data().departure };
       } catch (e) { console.warn('Could not check for clashing bookings:', e.code || e.message); }
       return null;
     },

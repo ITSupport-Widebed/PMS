@@ -216,7 +216,7 @@
                     </tr>
                     <tr v-else class="m-row" :class="{ est: l.estimated }">
                       <td v-if="removing"><input type="checkbox" :value="l.id || l.reservationNo" v-model="picked" :aria-label="'Select ' + l.reservationNo"></td>
-                      <td><span>{{ l.reservationNo }}</span><div class="tag-est" v-show="l.note && !l.estimated" :title="l.note">{{ l.note }}</div><div class="tag-moved" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div></td>
+                      <td><span>{{ l.reservationNo }}</span><div class="tag-est" v-show="l.note && !l.estimated" :title="l.note">{{ l.note }}</div><div class="tag-unpaid" v-if="l.pmsPay">{{ payNote(l) }}</div><div class="tag-moved" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div></td>
                       <td>{{ l.source }}</td>
                       <td>{{ dmy(l.arrival) }}</td><td>{{ dmy(l.departure) }}</td>
                       <td class="num">{{ l.nights }}</td>
@@ -235,6 +235,7 @@
                         <div class="mc-sub">{{ `${dmy(l.arrival)} to ${dmy(l.departure)}` }}</div>
                         <div class="mc-sub">{{ [l.guestPaid == null ? '' : `Guest paid ${amt(l.guestPaid)}`, l.platform == null ? '' : `Platform cut ${amt(-l.platform)}`].filter(Boolean).join(' · ') }}</div>
                         <div class="mc-warn" v-if="l.note && !l.estimated">{{ l.note }}</div>
+                        <div class="tag-unpaid" v-if="l.pmsPay">{{ payNote(l) }}</div>
                         <div class="mc-sub" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div>
                         <div class="mc-sub" v-if="l.financeAmount != null" :class="{ 'neg-amt': Math.abs(l.financeAmount - l.pto) >= 0.05 }">{{ `Accounting ${amt(l.financeAmount)}` }}</div>
                         <label class="mc-sub cl-in" v-if="l.cleaning > 0 && l.method === 'Net'"><input type="checkbox" :checked="l.cleaningIn" :disabled="busy || locked(sel)" @change="saveCleaning(l, $event.target.checked)"> {{ `Commission on cleaning fee ${amt(l.cleaning)}` }}</label>
@@ -363,6 +364,7 @@ import { db } from '@/lib/firebase.js';
 import { clearCache } from '@/lib/cache.js';
 import { toast } from '@/lib/toast.js';
 import { completeStatement } from '@/lib/statement-approve.js';
+import { syncPmsRent } from '@/lib/pms-rent.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { otaKeyOf, DM_STARTER, paymentSummary, byUnit, nextMonth, r2, poolShares } from '@/lib/engine.js';
 import { FEE_TYPES, arrangementsOf, arrangementName } from '@/lib/fee-types.js';
@@ -444,6 +446,8 @@ export default {
   },
   methods: {
     // Summary cards: set the list's filter (if any) and scroll to it.
+    // A PMS row's rent not (fully) received. On this screen only, never on the statement files.
+    payNote(l) { return l.pmsPay === 'part' ? `Part paid: RM ${amt(l.pmsReceived)} of ${amt(l.guestPaid)}` : 'Unpaid: rent not received'; },
     kpiGo(key, ref = 'list') { if (key) this.filter = key; this.$nextTick(() => this.$refs[ref]?.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
     propertyName() { return this.properties.find(p => p.id === this.propertyId)?.name || ''; },
     property() { return this.properties.find(p => p.id === this.propertyId) || {}; },
@@ -451,6 +455,15 @@ export default {
     async load() {
       if (!this.propertyId) { this.loading = false; return; }
       this.loading = true; this.error = ''; this.selOpen = false; this.confirming = false; this.reopening = false;
+      // 29 Dec 2026: monthly and yearly rent from PMS bookings is brought in first, by anyone who may edit this page
+      let pmsFailed = '';
+      if (can(me, 'monthEnd.edit')) {
+        try {
+          const n = await syncPmsRent(this.propertyId, this.month, me);
+          if (n) toast([n.added && `${n.added} PMS booking${n.added === 1 ? '' : 's'} added`, n.updated && `${n.updated} updated`, n.removed && `${n.removed} removed`,
+            n.replaced && `${n.replaced} eZee duplicate${n.replaced === 1 ? '' : 's'} left off`].filter(Boolean).join(', '));
+        } catch (e) { pmsFailed = friendlyError(e, 'bring in the PMS bookings'); }
+      }
       try {
         // The property is read again here: its counters say which summaries are stale, and this page changes them.
         const ps = await getDoc(doc(db, 'properties', this.propertyId));
@@ -461,6 +474,7 @@ export default {
         await this.loadApprovals();
         this.compute();
       } catch (e) { this.error = friendlyError(e, 'load the month'); }
+      if (pmsFailed) this.error = pmsFailed;
       this.loading = false;
     },
 

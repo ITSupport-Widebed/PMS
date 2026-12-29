@@ -47,7 +47,7 @@ export async function loadTaken(b) {
   ]);
   const stays = [
     ...off.docs.map(d => ({ ...d.data(), id: d.id, no: d.data().bookingNo || d.id })),
-    ...ez.docs.map(d => ({ ...d.data(), id: d.id, no: d.data().reservationNo || d.id })),
+    ...ez.docs.filter(d => !d.data().fromPms).map(d => ({ ...d.data(), id: d.id, no: d.data().reservationNo || d.id })),
     ...(own ? own.docs.map(d => ({ ...d.data(), id: d.id, status: '', no: 'Owner booking' })) : [])
   ];
   return { taken: takenUnits(stays, from, to, { id: b.id, ezeeNo: String(b.ezeeReservationNo || '').trim() }), ownerChecked: !!own };

@@ -773,7 +773,7 @@ export default {
       const range = first && last ? monthRange(first, monthAdd(last, 1)) : [];
       // Saved eZee bookings: every one with a reservation number in the file, and every one leaving in the file's months
       const found = new Map();
-      const take = snap => snap.docs.forEach(d => found.set(d.id, { id: d.id, ...d.data() }));
+      const take = snap => snap.docs.forEach(d => { if (!d.data().fromPms) found.set(d.id, { id: d.id, ...d.data() }); });
       for (const m of chunks(range, 30)) take(await getDocs(query(collection(db, 'bookings'), where('propertyId', '==', p.id), where('departureMonth', 'in', m))));
       for (const n of chunks([...new Set(records.map(r => r.reservationNo))], 30)) take(await getDocs(query(collection(db, 'bookings'), where('propertyId', '==', p.id), where('reservationNo', 'in', n))));
       // Guest names (private part) only for the file's own reservation numbers
@@ -956,7 +956,7 @@ export default {
     async checkCancel(part) {
       const p = part.prop, rows = part.rows;
       const found = new Map();
-      const take = snap => snap.docs.forEach(d => found.set(d.id, { id: d.id, ...d.data() }));
+      const take = snap => snap.docs.forEach(d => { if (!d.data().fromPms) found.set(d.id, { id: d.id, ...d.data() }); });
       for (const n of chunks([...new Set(rows.map(r => r.resNo))], 30)) take(await getDocs(query(collection(db, 'bookings'), where('propertyId', '==', p.id), where('reservationNo', 'in', n))));
       // A number read wrong: its folio number may still find the booking (listed to check, never cancelled on its own)
       const lost = rows.filter(r => r.folioNo && ![...found.values()].some(b => b.reservationNo === r.resNo)).map(r => r.folioNo);

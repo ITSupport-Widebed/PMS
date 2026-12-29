@@ -61,7 +61,7 @@ export async function loadOps(uid) {
     getDocs(query(collection(db, 'offlineInquiries'), where('assignedToUid', '==', uid), limit(LIST_LIMIT))),
     loadUploads(1)
   ]);
-  const ezee = (snap, dir) => rows(snap).filter(b => b.status !== 'cancelled')
+  const ezee = (snap, dir) => rows(snap).filter(b => b.status !== 'cancelled' && !b.fromPms)
     .map(b => ({ key: 'e' + b.id + dir, dir, unit: b.unitCode || b.roomRaw || 'Room ?', source: b.source || 'eZee', propertyId: b.propertyId || '', ezee: true }));
   // Awaiting payment (status pending, 16 Nov 2026) is left out until it is paid and finished
   const offline = rows(offSnap).filter(b => b.status !== 'cancelled' && b.status !== 'pending');

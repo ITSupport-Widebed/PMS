@@ -86,12 +86,12 @@ export default async function handler(req, res) {
     try { data = JSON.parse((await getDoc(key, tok, CACHE))?.json || 'null'); } catch { /* read again below */ }
     const age = data ? Date.now() - data.at : Infinity;
     if (!data || data.day !== today || age > (body.fresh === true ? FRESH_MS : KEEP_MS)) {
-      const from = { field: 'departure', value: today }, stay = ['unitId', 'status', 'removedByHand', 'arrival', 'departure'];
+      const from = { field: 'departure', value: today }, stay = ['unitId', 'status', 'removedByHand', 'arrival', 'departure', 'fromPms'];
       const [properties, units, ezee, offline] = await Promise.all([
         readAll(key, tok, 'properties', ['name', 'code', 'state', 'info.city', 'info.state', 'active', 'location']),
         readAll(key, tok, 'units', ['propertyId', 'active']),
         readAll(key, tok, 'bookings', stay, from), readAll(key, tok, 'offlineBookings', stay, from)]);
-      data = { day: today, at: Date.now(), properties: mapRows(properties, units, [...ezee, ...offline], today) };
+      data = { day: today, at: Date.now(), properties: mapRows(properties, units, [...ezee.filter(b => !b.fromPms), ...offline], today) };
       await saveCache(key, tok, data).catch(e => console.warn('[property-map] not cached:', e.message));
     }
     res.status(200).json({ countedAt: data.at, properties: data.properties });

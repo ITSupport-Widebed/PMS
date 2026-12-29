@@ -69,7 +69,7 @@ const routes = [
   page(HK_PATH + '/:tab(frontdesk|today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
   { path: HK_PATH + '/links', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
   { path: CR_PATH + '/:tab(requests|links)?', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
-  page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),
+  page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper, viewKey: 'my-cleaning' }),   // viewKey: clearing ?scan= must not reload the page
   // 29 Dec 2026: what a unit QR sticker holds. A phone's own camera opens this.
   { path: '/u/:code', redirect: to => ({ path: MY_TASKS_PATH, query: { scan: to.params.code } }) },
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),

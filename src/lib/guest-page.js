@@ -3,11 +3,12 @@
 //   guestPages/{propertyId}  what staff set (written only by api/guest.js):
 //     langs ['en', ...]                                       English is always on
 //     info { <lang>: { welcome, place, wifi, times, bus, rules } }   unitInfo { <unitId>: { <lang>: {...} } }   a unit's own text wins, field by field
-//     contacts { cs | bus | fo: { no, hrs, wa } }
 //     priv { wpw, note }   unitPriv { <unitId>: {...} }       shown only to a signed-in tenant during their stay
 //     codes { <unitId>: code }   rev (goes up on every save)  updatedBy, updatedByName, updatedAt
 //   guestShared/media        { media [{ id, type 'songs' | 'movies', cat, title }], rev, updatedBy, updatedByName, updatedAt }
 //     the songs and movies, one list for every property. id = the YouTube video id, cat = a key in CATS
+//   guestShared/contacts     { contacts { cs | bus | fo: { no, hrs, wa } }, rev, updatedBy, updatedByName, updatedAt }   the numbers, one set for every property
+//     Until it is saved the first time, guests see the older guestPages/{propertyId}.contacts; those stay in the records but are no longer written
 //     'bus' = Transport (it was only the shuttle bus at first; the key stays so nothing saved is lost)
 //   guestPhotos/{propertyId} { fileId, v, type, data }      a small copy (base64) of properties/{id}.photoFileId, made by api/guest.js: the hostel app can't open Drive
 //   guestCodes/{code}        { propertyId, unitId, active, createdAt, createdBy }   a replaced code stays here with active false
@@ -60,8 +61,7 @@ export function phoneDigits(no) {
 }
 
 export const blankPage = () => ({
-  langs: ['en', 'ms', 'zh'], info: {}, unitInfo: {}, priv: {}, unitPriv: {}, codes: {}, rev: 0,
-  contacts: Object.fromEntries(CONTACTS.map(c => [c.key, { no: '', hrs: '', wa: false }]))
+  langs: ['en', 'ms', 'zh'], info: {}, unitInfo: {}, priv: {}, unitPriv: {}, codes: {}, rev: 0
 });
 
 const text = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
@@ -78,20 +78,21 @@ export function cleanPage(p) {
   return {
     langs: Object.keys(LANGS).filter(l => l === 'en' || langs.includes(l)),
     info: byLang(s.info), unitInfo: byUnit(s.unitInfo, byLang),
-    priv: filled(s.priv, PRIVATE, MAX.priv), unitPriv: byUnit(s.unitPriv, v => filled(v, PRIVATE, MAX.priv)),
-    contacts: Object.fromEntries(CONTACTS.map(({ key }) => {
-      const c = obj(obj(s.contacts)[key]);
-      return [key, { no: text(c.no, MAX.phone), hrs: text(c.hrs, MAX.hours), wa: c.wa === true }];
-    }))
+    priv: filled(s.priv, PRIVATE, MAX.priv), unitPriv: byUnit(s.unitPriv, v => filled(v, PRIVATE, MAX.priv))
   };
 }
+// The shared contact numbers, always with every key
+export const cleanContacts = src => Object.fromEntries(CONTACTS.map(({ key }) => {
+  const c = obj(obj(src)[key]);
+  return [key, { no: text(c.no, MAX.phone), hrs: text(c.hrs, MAX.hours), wa: c.wa === true }];
+}));
 // Where the building is, from properties/{id}: its address and its pin on the Property Map. The hostel app has the same function.
 export const placeOf = p => ({ address: [p?.info?.address, p?.info?.city].filter((v, i, all) => v && !(i && all[0]?.includes(v))).join(', '), lat: p?.location?.lat, lng: p?.location?.lng, approx: p?.location?.approx === true });
 // The shared songs and movies
 export const cleanMedia = list => (Array.isArray(list) ? list : []).filter(m => m && /^[\w-]{11}$/.test(m.id || '') && MEDIA.some(t => t.key === m.type))
   .slice(0, MAX.media).map(m => ({ id: m.id, type: m.type, cat: catOf(m), title: text(m.title, MAX.title) || 'Untitled video' }));
 // What stops a save, in words for staff ('' = nothing)
-export function pageProblem(p) {
-  const bad = CONTACTS.find(c => p.contacts[c.key].no && !phoneDigits(p.contacts[c.key].no));
+export function contactsProblem(contacts) {
+  const bad = CONTACTS.find(c => contacts[c.key].no && !phoneDigits(contacts[c.key].no));
   return bad ? `The ${bad.label} number does not look right.` : '';
 }

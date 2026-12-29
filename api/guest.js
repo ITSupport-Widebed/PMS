@@ -1,10 +1,12 @@
 // POST /api/guest   Portfolio > Guest QR (29 Dec 2026): the QR codes and the content of the guest page. Data: src/lib/guest-page.js.
 //   Staff only (Authorization: Bearer <Firebase ID token>; canGuestPage, and only their own properties):
-//   { action: 'load', propertyId }               -> { page, shared: { media, rev }, place }   the songs and movies are one list for every property;
+//   { action: 'load', propertyId }               -> { page, shared: { media, rev }, contacts: { contacts, rev, old }, place }   songs, movies and contacts are the same
+//                                                   for every property; old = this property's own numbers, which guests see until the shared ones are saved once;
 //                                                   place = { address, lat, lng, approx, hasPhoto, photo }: from Portfolio > Properties
 //   { action: 'photo', propertyId }              -> { photo }   copies the building photo for the guest page (after it was changed there)
 //   { action: 'save', propertyId, rev, page }    -> { page }   412 when someone else saved in between
 //   { action: 'saveMedia', propertyId, rev, media }   -> { shared }   412 as above. propertyId = a property of theirs: that is what allows them
+//   { action: 'saveContacts', propertyId, rev, contacts }   -> { contacts: { contacts, rev } }   the same
 //   { action: 'codes', propertyId, unitIds, replace }   -> { codes }   a code for each unit without one; replace: a new code, the old one stops
 //   { action: 'remove', propertyId, unitIds }    -> { codes }   those units have no code any more; the printed ones stop
 // Guests never come here: their page is the separate widebedHostelApp, which only reads guestPages and guestCodes.
@@ -12,7 +14,7 @@
 import { HttpError, caller } from './push.js';
 import { store } from './apply.js';
 import { buildingPhoto } from './drive.js';
-import { canGuestPage, cleanPage, cleanMedia, pageProblem, blankPage, newCode, placeOf } from '../src/lib/guest-page.js';
+import { canGuestPage, cleanPage, cleanMedia, cleanContacts, contactsProblem, blankPage, newCode, placeOf } from '../src/lib/guest-page.js';
 
 const ID_OK = /^[A-Za-z0-9_-]{1,120}$/;
 // The signed-in staff member, allowed on this property
@@ -32,8 +34,8 @@ const forStaff = d => ({ ...cleanPage(d || blankPage()), codes: d?.codes || {}, 
 async function load(req, b) {
   const db = await store();
   await staff(req, db, b.propertyId);
-  const [page, shared, property] = await Promise.all([db.get(`guestPages/${b.propertyId}`), db.get(SHARED), db.get(`properties/${b.propertyId}`)]);
-  return { page: forStaff(page), shared: forList(shared), place: { ...placeOf(property), hasPhoto: !!property?.photoFileId, photo: await photoOf(db, b.propertyId, property) } };
+  const [page, shared, contacts, property] = await Promise.all([db.get(`guestPages/${b.propertyId}`), db.get(MEDIA_DOC), db.get(CONTACTS_DOC), db.get(`properties/${b.propertyId}`)]);
+  return { page: forStaff(page), shared: forList(shared), contacts: { ...forContacts(contacts), old: contacts ? null : cleanContacts(page?.contacts) }, place: { ...placeOf(property), hasPhoto: !!property?.photoFileId, photo: await photoOf(db, b.propertyId, property) } };
 }
 
 // The building photo as a data: address, '' = none. The hostel app has no Drive, so a small copy is kept in guestPhotos/{propertyId}
@@ -55,22 +57,29 @@ async function photo(req, b) {
   return { photo: await photoOf(db, b.propertyId, await db.get(`properties/${b.propertyId}`)) };
 }
 
-const SHARED = 'guestShared/media';
+// ---- the same for every property: the songs and movies, and the contact numbers ----
+const MEDIA_DOC = 'guestShared/media', CONTACTS_DOC = 'guestShared/contacts';
 const forList = d => ({ media: cleanMedia(d?.media), rev: d?.rev || 0 });
-async function saveMedia(req, b) {
-  const db = await store(), me = await staff(req, db, b.propertyId), media = cleanMedia(b.media);
-  return { shared: await db.transaction(async (read, write) => {
-    const now = await read(SHARED);
-    if ((now?.rev || 0) !== b.rev) throw new HttpError(412, `${now?.updatedByName || 'Someone else'} changed the songs and movies while you were editing. Reload to see their changes.`);
-    const data = { media, rev: b.rev + 1, updatedBy: me.uid, updatedByName: me.name, updatedAt: new Date() };
-    write(SHARED, data, Object.keys(data));
-    return forList(data);
-  }) };
+const forContacts = d => ({ contacts: cleanContacts(d?.contacts), rev: d?.rev || 0 });
+async function saveShared(req, b, path, fields, what) {
+  const db = await store(), me = await staff(req, db, b.propertyId);
+  return db.transaction(async (read, write) => {
+    const now = await read(path);
+    if ((now?.rev || 0) !== b.rev) throw new HttpError(412, `${now?.updatedByName || 'Someone else'} changed the ${what} while you were editing. Reload to see their changes.`);
+    const data = { ...fields, rev: b.rev + 1, updatedBy: me.uid, updatedByName: me.name, updatedAt: new Date() };
+    write(path, data, Object.keys(data));
+    return data;
+  });
+}
+const saveMedia = async (req, b) => ({ shared: forList(await saveShared(req, b, MEDIA_DOC, { media: cleanMedia(b.media) }, 'songs and movies')) });
+async function saveContacts(req, b) {
+  const contacts = cleanContacts(b.contacts), problem = contactsProblem(contacts);
+  if (problem) throw new HttpError(400, problem);
+  return { contacts: forContacts(await saveShared(req, b, CONTACTS_DOC, { contacts }, 'contact numbers')) };
 }
 
 async function save(req, b) {
-  const db = await store(), me = await staff(req, db, b.propertyId), next = cleanPage(b.page), problem = pageProblem(next);
-  if (problem) throw new HttpError(400, problem);
+  const db = await store(), me = await staff(req, db, b.propertyId), next = cleanPage(b.page);
   const page = await db.transaction(async (read, write) => {
     const path = `guestPages/${b.propertyId}`, now = await read(path);
     // 412, not 409: the transaction helper tries a 409 again
@@ -130,7 +139,7 @@ export default async function handler(req, res) {
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > 600000) throw new HttpError(413, 'That is too much text.');
     let b; try { b = JSON.parse(raw || '{}') || {}; } catch { throw new HttpError(400, 'Bad request.'); }
-    const run = b.action === 'load' ? load : b.action === 'save' ? save : b.action === 'saveMedia' ? saveMedia : b.action === 'codes' ? codes : b.action === 'remove' ? remove : b.action === 'photo' ? photo : null;
+    const run = b.action === 'load' ? load : b.action === 'save' ? save : b.action === 'saveMedia' ? saveMedia : b.action === 'saveContacts' ? saveContacts : b.action === 'codes' ? codes : b.action === 'remove' ? remove : b.action === 'photo' ? photo : null;
     if (!run) throw new HttpError(400, 'Unknown action.');
     res.status(200).json(await run(req, b));
   } catch (e) {

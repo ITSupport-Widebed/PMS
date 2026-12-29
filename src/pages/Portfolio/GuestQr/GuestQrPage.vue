@@ -99,13 +99,14 @@
         </section>
 
         <section class="card" v-else-if="tab === 'contacts'">
-          <h2>Contact numbers for {{ property.name }}</h2>
-          <p class="help">Shown in the Contact us popup. A contact without a number is left out.</p>
+          <h2>Contact numbers</h2>
+          <p class="help">One set for every property: a change here shows in all of them. A contact without a number is left out.</p>
+          <div class="notice warn" v-if="!numbersRev">Not filled in yet. Until you save numbers here, guests still see the ones each property had before.</div>
           <fieldset class="gq-contact" v-for="c in contacts" :key="c.key"><legend>{{ c.label }}</legend>
-            <div class="field"><label :for="'gq-no-' + c.key">Phone number</label><input class="input" type="tel" :id="'gq-no-' + c.key" :maxlength="max.phone" v-model="page.contacts[c.key].no" placeholder="e.g. 012-345 6789">
+            <div class="field"><label :for="'gq-no-' + c.key">Phone number</label><input class="input" type="tel" :id="'gq-no-' + c.key" :maxlength="max.phone" v-model="numbers[c.key].no" placeholder="e.g. 012-345 6789">
               <span class="gq-bad" v-if="badPhone(c.key)">This does not look like a phone number.</span></div>
-            <div class="field"><label :for="'gq-hrs-' + c.key">Hours</label><input class="input" :id="'gq-hrs-' + c.key" :maxlength="max.hours" v-model="page.contacts[c.key].hrs" placeholder="e.g. Daily, 9 am to 9 pm"></div>
-            <label class="gq-check"><input type="checkbox" v-model="page.contacts[c.key].wa">Also on WhatsApp</label></fieldset>
+            <div class="field"><label :for="'gq-hrs-' + c.key">Hours</label><input class="input" :id="'gq-hrs-' + c.key" :maxlength="max.hours" v-model="numbers[c.key].hrs" placeholder="e.g. Daily, 9 am to 9 pm"></div>
+            <label class="gq-check"><input type="checkbox" v-model="numbers[c.key].wa">Also on WhatsApp</label></fieldset>
         </section>
 
         <template v-else>
@@ -129,7 +130,7 @@
 
       </div>
       <aside class="gq-see" v-if="phoneOn" aria-label="Guest phone preview">
-        <div class="gq-phone"><iframe v-if="guestUrl" ref="phone" :src="guestUrl + '/preview'" title="What guests see"></iframe><p v-else>The hostel app's address is not set yet.</p></div>
+        <div class="gq-phone"><iframe v-if="guestUrl" ref="phone" :src="guestUrl + '/preview'" title="What guests see" allow="autoplay; encrypted-media; fullscreen"></iframe><p v-else>The hostel app's address is not set yet.</p></div>
         <p class="help" v-if="guestUrl && !previewReady">The preview opens when the hostel app at {{ guestUrl }} answers.</p>
         <p class="help" v-else-if="guestUrl">{{ dirty ? 'Preview with your unsaved changes.' : 'What guests see now.' }} In My stay here, Sign in works without a login.</p>
         <button type="button" class="btn btn-sm" v-if="previewReady" @click="again++">Scan again</button>
@@ -153,15 +154,15 @@ import { loadProperties, loadUnits, friendlyError } from '@/lib/finance-data.js'
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { GUEST_URL, guestCall, guestLink, isTestAddress, qrSvg, downloadPng } from '@/lib/guest-qr.js';
-import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, phoneDigits, pageProblem } from '@/lib/guest-page.js';
+import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, cleanContacts, phoneDigits, contactsProblem } from '@/lib/guest-page.js';
 
 const leaveMsg = { title: 'Leave without saving?', message: 'Your changes to this guest page will be lost.', confirmText: 'Leave', danger: true };
 const TABS = [{ key: 'qr', label: 'QR code' }, { key: 'info', label: 'Property info' }, { key: 'langs', label: 'Languages' }, { key: 'contacts', label: 'Contacts' }, { key: 'media', label: 'Songs and movies' }];
-const same = p => JSON.stringify(cleanPage(p));
+const same = p => JSON.stringify(cleanPage(p)), sameNumbers = c => JSON.stringify(cleanContacts(c));
 
 export default {
   components: { PropertyPicker, OptionPicker, MediaDialog, PrintDialog },
-  data: () => ({ properties: [], units: [], propertyId: '', unitId: '', page: null, savedAs: '', tab: 'qr', scope: '', lang: 'en', loading: true, busy: '', error: '', again: 0, previewReady: false, guestUrl: GUEST_URL, dialog: null, find: '', ticked: [], toPrint: null, media: [], place: {}, mediaRev: 0, mediaSavedAs: '[]',
+  data: () => ({ properties: [], units: [], propertyId: '', unitId: '', page: null, savedAs: '', tab: 'qr', scope: '', lang: 'en', loading: true, busy: '', error: '', again: 0, previewReady: false, guestUrl: GUEST_URL, dialog: null, find: '', ticked: [], toPrint: null, media: [], place: {}, mediaRev: 0, mediaSavedAs: '[]', numbers: cleanContacts(), numbersRev: 0, numbersSavedAs: sameNumbers(), oldNumbers: null,
     tabs: TABS, langs: LANGS, infoFields: INFO, privateFields: PRIVATE, contacts: CONTACTS, mediaTypes: MEDIA, max: MAX, testAddress: isTestAddress() }),
   computed: {
     property() { return this.properties.find(p => p.id === this.propertyId) || {}; },
@@ -178,9 +179,10 @@ export default {
     missing() { return this.chosen.filter(u => !this.page.codes[u.id]); },
     pageDirty() { return !!this.page && same(this.page) !== this.savedAs; },
     mediaDirty() { return !!this.page && JSON.stringify(this.media) !== this.mediaSavedAs; },
-    dirty() { return this.pageDirty || this.mediaDirty; },
+    numbersDirty() { return !!this.page && sameNumbers(this.numbers) !== this.numbersSavedAs; },
+    dirty() { return this.pageDirty || this.mediaDirty || this.numbersDirty; },
     // As text, so the watcher below fires only on a real change; null while no unit is open
-    preview() { return this.page && this.unit ? JSON.stringify({ type: 'guest-preview', key: `${this.unitId}:${this.again}`, page: { ...cleanPage(this.page), media: cleanMedia(this.media) }, unitId: this.unitId, unit: this.unit.unitCode, property: this.property.name }) : null; }
+    preview() { return this.page && this.unit ? JSON.stringify({ type: 'guest-preview', key: `${this.unitId}:${this.again}`, page: { ...cleanPage(this.page), media: cleanMedia(this.media), contacts: cleanContacts(!this.numbersDirty && this.oldNumbers || this.numbers) }, unitId: this.unitId, unit: this.unit.unitCode, property: this.property.name }) : null; }
   },
   watch: { preview() { this.sendPreview(); }, phoneOn(on) { if (!on) this.previewReady = false; } },
   async created() {
@@ -204,25 +206,28 @@ export default {
     async open(id) {
       this.loading = true; this.error = ''; this.propertyId = id; this.page = null; this.place = {}; this.units = []; this.scope = ''; this.lang = 'en'; this.find = ''; this.ticked = [];
       try {
-        const [units, { page, shared, place }] = await Promise.all([loadUnits(id), guestCall('load', { propertyId: id })]);
+        const [units, { page, shared, contacts, place }] = await Promise.all([loadUnits(id), guestCall('load', { propertyId: id })]);
         if (this.propertyId !== id) return;   // another property was picked meanwhile
-        this.units = units; this.unitId = units[0]?.id || ''; this.takeMedia(shared); this.place = place; this.take(page);
+        this.units = units; this.unitId = units[0]?.id || ''; this.takeMedia(shared); this.takeNumbers(contacts); this.place = place; this.take(page);
       } catch (e) { if (this.propertyId === id) this.error = friendlyError(e, 'open this guest page'); }
       if (this.propertyId === id) this.loading = false;
     },
     take(page) { this.page = { ...blankPage(), ...page }; this.savedAs = same(this.page); },
     takeMedia({ media, rev }) { this.media = media; this.mediaRev = rev; this.mediaSavedAs = JSON.stringify(media); },
+    // old = this property's earlier numbers, while the shared ones were never saved: only for the phone preview
+    takeNumbers({ contacts, rev, old = null }) { this.numbers = contacts; this.numbersRev = rev; this.numbersSavedAs = sameNumbers(contacts); this.oldNumbers = old; },
     async pickProperty(id) {
       if (id === this.propertyId || (this.dirty && !(await askConfirm(leaveMsg)))) return;
       await this.open(id);
     },
     async save() {
-      const problem = pageProblem(cleanPage(this.page));
+      const problem = contactsProblem(cleanContacts(this.numbers));
       if (problem) { this.tab = 'contacts'; toast.error(problem); return; }
       this.busy = 'save'; this.error = '';
       try {
         if (this.pageDirty) await this.savePage();
         if (this.mediaDirty) await this.saveMedia();
+        if (this.numbersDirty) await this.saveNumbers();
         toast.ok('Saved. Guests see it within a minute.');
       } catch (e) { this.error = e.message; }
       this.busy = '';
@@ -236,6 +241,10 @@ export default {
     async saveMedia() {
       const sent = JSON.stringify(this.media), { shared } = await guestCall('saveMedia', { propertyId: this.propertyId, rev: this.mediaRev, media: JSON.parse(sent) });
       if (JSON.stringify(this.media) === sent) this.takeMedia(shared); else { this.mediaRev = shared.rev; this.mediaSavedAs = sent; }
+    },
+    async saveNumbers() {
+      const sent = sameNumbers(this.numbers), { contacts } = await guestCall('saveContacts', { propertyId: this.propertyId, rev: this.numbersRev, contacts: JSON.parse(sent) });
+      if (sameNumbers(this.numbers) === sent) this.takeNumbers(contacts); else { this.numbersRev = contacts.rev; this.numbersSavedAs = sent; this.oldNumbers = null; }
     },
     async makeCodes(unitIds, replace = false) {
       this.busy = 'codes'; this.error = '';
@@ -284,7 +293,7 @@ export default {
     },
     setLang(l, on) { this.page.langs = Object.keys(LANGS).filter(x => (x === l ? on : this.page.langs.includes(x))); if (!this.page.langs.includes(this.lang)) this.lang = 'en'; },
     translated(l) { return INFO.filter(f => this.page.info[l]?.[f.key]?.trim()).length; },
-    badPhone(k) { const no = this.page.contacts[k].no.trim(); return !!no && !phoneDigits(no); },
+    badPhone(k) { const no = this.numbers[k].no.trim(); return !!no && !phoneDigits(no); },
     mediaOf(type) { return this.media.filter(m => m.type === type); },
     // The list as guests see it: a heading per category, then its links. `above` = the link before it in the same category
     rowsOf(type) {

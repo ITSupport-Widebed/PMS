@@ -63,7 +63,7 @@ const dec = v => 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.bo
     : 'arrayValue' in v ? (v.arrayValue.values || []).map(dec) : 'mapValue' in v ? plain(v.mapValue) : null;
 const plain = d => Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, dec(v)]));
 
-async function store() {
+export async function store() {   // also used by api/guest.js
   const key = adminKey(), tok = await googleToken(key);
   const root = `projects/${key.project_id}/databases/(default)/documents`, url = `https://firestore.googleapis.com/v1/${root}`;
   const headers = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' };

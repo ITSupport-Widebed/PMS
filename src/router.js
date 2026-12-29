@@ -9,6 +9,7 @@ import { canOpen, can, canStaffAccounts, canAuditLog } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 import { toast } from './lib/toast.js';
 import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
+import { canGuestPage } from './lib/guest-page.js';
 import { homeFor } from './nav.js';
 import { useSession } from './stores/session.js';
 
@@ -41,6 +42,8 @@ const routes = [
   ticked('/Portfolio/bookings/new', () => import('./pages/Portfolio/Bookings/NewBooking.vue'), 'New booking', 'newBooking', { navLabel: 'Bookings' }),
   // Fees & Rates (12 Nov 2026): one set for every property. Opens with Portfolio View (the page shows a notice); the sidebar item needs Edit (access.js editTo).
   ticked('/Portfolio/fees-rates', () => import('./pages/Portfolio/FeesRates/FeesRatesPage.vue'), 'Fees & Rates', 'feesRates'),
+  // Guest QR (29 Dec 2026): a QR code per unit and what guests read after scanning. The guest page itself is the separate widebedHostelApp.
+  page('/Portfolio/guest-qr', () => import('./pages/Portfolio/GuestQr/GuestQrPage.vue'), 'Guest QR', [], { allow: canGuestPage }),
   ticked('/Portfolio/bulk-upload', () => import('./pages/Portfolio/BulkUpload.vue'), 'Bulk Upload', 'bulkUpload'),
   // Converter (13 Nov 2026): any Excel/CSV -> the Bulk Upload template layout. Same tick as Bulk Upload; nothing is saved to the database.
   ticked('/Portfolio/bulk-upload/converter', () => import('./pages/Portfolio/BulkConverter.vue'), 'Bulk Upload', 'bulkUpload'),

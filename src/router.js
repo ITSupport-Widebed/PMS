@@ -23,6 +23,8 @@ const ticked = (path, load, label, perm, extra = {}) => page(path, load, label, 
 const routes = [
   { path: '/', component: () => import('./pages/Login.vue'), meta: { public: true, title: 'Sign in' } },
   // 23 Dec 2026: the link in a staff password email (api/password.js)
+  // 26 Nov 2026, restored 29 Dec: lost in a later commit, so people with a weak password landed on an empty page
+  { path: '/change-password', component: () => import('./pages/ChangePassword.vue'), meta: { title: 'Change password', anySignedIn: true } },
   { path: '/set-password', component: () => import('./pages/SetPassword.vue'), meta: { public: true, title: 'Set your password' } },
 
   // Every role has a Dashboard: Director and Finance their own page, the others RoleDashboard (DashboardHome picks).
@@ -197,8 +199,15 @@ router.beforeEach(async to => {
   const me = await useSession().check();
   // A scanned sticker is remembered through sign-in (29 Dec 2026)
   if (!me.user) { if (to.query.scan) sessionStorage.setItem(SCAN_KEY, String(to.query.scan)); return { path: '/' }; }
+  // A weak staff password must be changed first (api/login-guard.js sets users/{uid}.weakPassword); a scan waits for after
+  if (me.weakPassword && ALLOWED_ROLES.includes(me.role)) {
+    if (to.path === '/change-password') return true;
+    if (to.query.scan) sessionStorage.setItem(SCAN_KEY, String(to.query.scan));
+    return { path: '/change-password' };
+  }
+  if (to.meta.anySignedIn && ALLOWED_ROLES.includes(me.role)) return true;
   const scan = sessionStorage.getItem(SCAN_KEY);
-  if (scan && to.path !== '/change-password') {
+  if (scan) {
     sessionStorage.removeItem(SCAN_KEY);
     if (isHousekeeper(me) && !to.query.scan) return { path: MY_TASKS_PATH, query: { scan } };
   }

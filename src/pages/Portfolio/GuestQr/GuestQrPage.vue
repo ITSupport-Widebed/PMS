@@ -11,15 +11,16 @@
     <div class="notice error" v-if="error" role="alert">{{ error }}</div>
     <div class="notice warn" v-if="!guestUrl">Codes can't be shown or printed yet: the hostel app's address (VITE_GUEST_URL) is not set for this site.</div>
 
-    <div class="gq-pick">
-      <div class="field"><label>Property</label><PropertyPicker block :model-value="propertyId" :properties="properties" :disabled="!!busy" @update:model-value="pickProperty" /></div>
-      <div class="field"><label>Unit</label><OptionPicker :model-value="unitId" :options="unitOptions" label="Unit" searchable :disabled="!units.length || !!busy" @update:model-value="unitId = $event" /></div>
-    </div>
-    <p class="help" v-if="!loading && !error && !properties.length">You have no properties yet. Ask a Director to add you to one.</p>
-    <p class="help" v-else-if="page && !units.length">This property has no active units. Add them on Properties first.</p>
-
-    <div class="gq-cols" v-if="page && unit">
+    <div class="gq-cols">
       <div>
+        <div class="gq-pick">
+          <div class="field"><label>Property</label><PropertyPicker block :model-value="propertyId" :properties="properties" :disabled="!!busy" @update:model-value="pickProperty" /></div>
+          <div class="field"><label>Unit</label><OptionPicker :model-value="unitId" :options="unitOptions" label="Unit" searchable :disabled="!units.length || !!busy" @update:model-value="unitId = $event" /></div>
+        </div>
+        <p class="help" v-if="!loading && !error && !properties.length">You have no properties yet. Ask a Director to add you to one.</p>
+        <p class="help" v-else-if="page && !units.length">This property has no active units. Add them on Properties first.</p>
+
+      <div v-if="page && unit">
         <nav class="tabs" aria-label="Guest QR sections"><button v-for="t in tabs" :key="t.key" type="button" :class="{ on: tab === t.key }" :aria-current="tab === t.key || null" @click="tab = t.key">{{ t.label }}</button></nav>
 
         <div :key="tab" class="loaded-in">
@@ -35,7 +36,10 @@
                   <button type="button" class="btn btn-primary" @click="print([unit])">Print card</button>
                   <button type="button" class="btn" @click="png">Download PNG</button>
                   <button type="button" class="btn" @click="copy">Copy link</button>
+                </div>
+                <div class="gq-row" v-if="code">
                   <button type="button" class="btn" :disabled="!!busy" @click="replace">Replace code</button>
+                  <button type="button" class="btn gq-del" :disabled="!!busy" @click="removeCodes([unit])"><Icon name="trash" />Delete code</button>
                 </div>
                 <button v-else-if="!code" type="button" class="btn btn-primary" :disabled="!!busy" @click="makeCodes([unitId])">Generate QR code</button>
                 <p class="help">You can change the information at any time. The printed code stays the same.</p>
@@ -45,24 +49,39 @@
           <section class="card">
             <div class="card-head"><h2>Units in {{ property.name }}</h2>
               <div class="gq-row">
-                <button type="button" class="btn" v-if="missing.length" :disabled="!!busy" @click="makeCodes(missing.map(u => u.id))">Generate {{ missing.length }} missing</button>
-                <button type="button" class="btn" v-if="withCode.length && guestUrl" @click="print(withCode)">Print {{ withCode.length }} {{ withCode.length === 1 ? 'card' : 'cards' }}</button>
+                <button type="button" class="btn" :disabled="!missing.length || !!busy" :title="missing.length ? null : 'These units all have a code already'" @click="makeCodes(missing.map(u => u.id))">{{ count('Generate', missing, 'code') }}</button>
+                <button type="button" class="btn" :disabled="!withCode.length || !guestUrl" :title="withCode.length ? null : 'Generate the codes first'" @click="print(withCode)">{{ count('Print', withCode, 'card') }}</button>
+                <button type="button" class="btn gq-del" :disabled="!ticked.length || !withCode.length || !!busy" :title="ticked.length ? null : 'Tick the units first'" @click="removeCodes(withCode)"><Icon name="trash" />{{ count('Delete', ticked.length ? withCode : [], 'code') }}</button>
               </div></div>
-            <ul class="gq-list"><li v-for="u in units" :key="u.id"><b>{{ u.unitCode }}</b><span class="pill" :class="page.codes[u.id] ? 'green' : 'grey'">{{ page.codes[u.id] ? 'Active' : 'No code' }}</span>
-              <button type="button" class="btn btn-sm" :disabled="u.id === unitId" :aria-label="`Select unit ${u.unitCode}`" @click="unitId = u.id">{{ u.id === unitId ? 'Selected' : 'Select' }}</button></li></ul>
+            <ul class="gq-list gq-units">
+              <li class="gq-all"><label class="gq-check"><input type="checkbox" :checked="ticked.length === units.length" :indeterminate.prop="ticked.length > 0 && ticked.length < units.length" @change="ticked = $event.target.checked ? units.map(u => u.id) : []">{{ ticked.length ? `${ticked.length} of ${units.length} selected: ${withCode.length} with a code, ${missing.length} without` : 'Select all' }}</label></li>
+              <li v-for="u in units" :key="u.id" :class="{ on: u.id === unitId }"><label class="gq-check"><input type="checkbox" :value="u.id" v-model="ticked"><b>{{ u.unitCode }}</b></label>
+              <span class="pill" :class="page.codes[u.id] ? 'green' : 'grey'">{{ page.codes[u.id] ? 'Active' : 'No code' }}</span>
+              <button type="button" class="gq-ico del" v-if="page.codes[u.id]" :disabled="!!busy" title="Delete code" :aria-label="`Delete the code of ${u.unitCode}`" @click="removeCodes([u])"><Icon name="trash" /></button>
+              <button type="button" class="btn btn-sm" :disabled="u.id === unitId" :aria-label="`View unit ${u.unitCode}`" @click="unitId = u.id">{{ u.id === unitId ? 'Viewing' : 'View' }}</button></li></ul>
           </section>
         </template>
 
         <template v-else-if="tab === 'info'">
           <div class="gq-pick">
-            <div class="field"><label for="gqFor">Applies to</label><select id="gqFor" class="input" v-model="scope"><option value="">Whole property</option><option value="unit">Only unit {{ unit.unitCode }}</option></select></div>
-            <div class="field"><label for="gqLang">Language</label><select id="gqLang" class="input" v-model="lang"><option v-for="l in page.langs" :key="l" :value="l">{{ langs[l] }}</option></select></div>
+            <div class="field"><label>Applies to</label><OptionPicker v-model="scope" :options="[{ value: '', label: 'Whole property' }, { value: 'unit', label: `Only unit ${unit.unitCode}` }]" label="Applies to" /></div>
+            <div class="field"><label>Language</label><OptionPicker v-model="lang" :options="page.langs.map(l => ({ value: l, label: langs[l] }))" label="Language" /></div>
           </div>
           <section class="card">
             <h2>Everyone who scans can read this</h2>
             <p class="help">{{ scope ? 'Leave a box empty to use the property text for this unit.' : 'Every unit shows this unless it has its own text.' }} A missing translation shows English.</p>
-            <div class="field" v-for="f in infoFields" :key="f.key"><label :for="'gq-' + f.key">{{ f.label }}</label>
-              <textarea class="input gq-area" :id="'gq-' + f.key" rows="3" :maxlength="max.info" :value="textOf(f.key)" :placeholder="hint(f.key)" @input="setText(f.key, $event.target.value)"></textarea></div>
+            <div class="field" v-for="f in infoFields" :key="f.key"><label :for="'gq-' + f.key">{{ f.label }}</label><span class="help" v-if="f.help">{{ f.help }}</span>
+              <textarea class="input gq-area" :id="'gq-' + f.key" :rows="f.help ? 5 : 3" :maxlength="max.info" :value="textOf(f.key)" :placeholder="hint(f.key)" @input="setText(f.key, $event.target.value)"></textarea></div>
+          </section>
+          <section class="card">
+            <h2>Photo and map</h2>
+            <p class="help">Both come from the property's own page, so there is nothing to fill in here.</p>
+            <ul class="gq-list">
+              <li><span>Photo on top of the guest page</span><span class="pill" :class="place.photo ? 'green' : place.hasPhoto ? 'amber' : 'grey'">{{ place.photo ? 'Building photo' : place.hasPhoto ? 'Not copied yet' : 'No photo yet' }}</span></li>
+              <li><span>{{ place.address || 'No address on the property yet' }}</span><span class="pill" :class="hasPin ? 'green' : place.address || page.info.en?.place ? 'amber' : 'grey'">{{ hasPin ? 'Map pin' : place.address || page.info.en?.place ? 'By address' : 'No map' }}</span></li>
+            </ul>
+            <p class="help" v-if="place.hasPhoto && !place.photo">The building photo could not be read from Google Drive here. It is copied the next time this page is opened on a site that is connected to Drive.</p>
+            <p class="help" v-if="!place.hasPhoto || !hasPin"><router-link :to="`/Portfolio/properties?property=${propertyId}`">Open the property</router-link> to add {{ [!place.hasPhoto && 'a building photo', !hasPin && 'its spot on the map'].filter(Boolean).join(' and ') }}.</p>
           </section>
           <section class="card">
             <h2>Only after sign-in</h2>
@@ -90,35 +109,34 @@
         </section>
 
         <template v-else>
-          <form class="card" novalidate @submit.prevent="addMedia">
-            <h2>Add a YouTube link</h2><p class="help">Use official uploads only.</p>
-            <div class="field"><label for="gqUrl">Link</label><input class="input" id="gqUrl" ref="url" v-model="add.url" placeholder="https://www.youtube.com/watch?v=…" :aria-invalid="!!addError || null"><span class="gq-bad" v-if="addError" role="alert">{{ addError }}</span></div>
-            <div class="field"><label for="gqTitle">Title</label><input class="input" id="gqTitle" v-model="add.title" :maxlength="max.title" placeholder="Name guests will see"></div>
-            <div class="gq-pick"><div class="field"><label for="gqType">List</label><select class="input" id="gqType" v-model="add.type" @change="add.cat = ''"><option v-for="t in mediaTypes" :key="t.key" :value="t.key">{{ t.label }}</option></select></div>
-              <div class="field"><label for="gqCat">Category</label><select class="input" id="gqCat" ref="cat" v-model="add.cat" :aria-invalid="!!catError || null"><option value="" disabled>Choose a category</option><option v-for="c in cats[add.type]" :key="c.key" :value="c.key">{{ c.label }}</option></select><span class="gq-bad" v-if="catError" role="alert">{{ catError }}</span></div></div>
-            <button class="btn">Add link</button>
-          </form>
-          <input v-if="page.media.length" class="input gq-find" type="search" v-model="find" aria-label="Search songs and movies" placeholder="Search by title or category">
-          <section class="card" v-for="t in mediaTypes" :key="t.key"><h2>{{ t.label }}</h2>
+          <p class="help gq-shared">One list for every property: a change here shows in all of them.</p>
+          <div class="gq-find" v-if="media.length"><Icon name="search" /><input class="input" type="search" v-model="find" aria-label="Search songs and movies" placeholder="Search by title or category"></div>
+          <section class="card" v-for="t in mediaTypes" :key="t.key">
+            <div class="card-head"><h2>{{ t.label }}</h2><button type="button" class="btn" @click="dialog = { type: t.key, item: null }">Add link</button></div>
             <p class="help" v-if="!mediaOf(t.key).length">No links yet. Guests don't see this button until you add one.</p>
             <p class="help" v-else-if="!rowsOf(t.key).length">Nothing matches your search.</p>
-            <TransitionGroup tag="ul" name="gq-row" class="gq-list gq-rows"><li v-for="r in rowsOf(t.key)" :key="r.key" :class="{ 'gq-cat': r.head }">
+            <TransitionGroup tag="ul" name="gq-row" class="gq-list gq-rows"><li v-for="r in rowsOf(t.key)" :key="r.key" :class="r.head ? 'gq-cat' : 'gq-link-row'">
               <h3 v-if="r.head">{{ r.head }}</h3>
-              <template v-else><span class="gq-m"><b>{{ r.m.title }}</b><small>youtu.be/{{ r.m.id }}</small></span>
-                <select class="input gq-catpick" :id="'gq-cat-' + r.key" :value="r.cat" :aria-label="`Category of ${r.m.title}`" @change="setCat(r, $event.target.value)"><option v-for="c in cats[t.key]" :key="c.key" :value="c.key">{{ c.label }}</option></select>
-                <button type="button" class="btn btn-sm" v-if="!find.trim()" :disabled="!r.above" :aria-label="`Move ${r.m.title} up`" @click="moveUp(r)">Up</button>
-                <button type="button" class="btn btn-sm" :aria-label="`Remove ${r.m.title}`" @click="page.media = page.media.filter(x => x !== r.m)">Remove</button></template></li></TransitionGroup></section>
+              <template v-else><img :src="`https://i.ytimg.com/vi/${r.m.id}/mqdefault.jpg`" alt="" width="80" height="45" loading="lazy">
+                <span class="gq-m"><b>{{ r.m.title }}</b><small>youtu.be/{{ r.m.id }}</small></span>
+                <span class="gq-acts">
+                  <button type="button" class="gq-ico" v-if="!find.trim()" :disabled="!r.above" title="Move up" :aria-label="`Move ${r.m.title} up`" @click="moveUp(r)"><Icon name="up" /></button>
+                  <button type="button" class="gq-ico" title="Edit" :aria-label="`Edit ${r.m.title}`" @click="dialog = { type: t.key, item: r.m }"><Icon name="pencil" /></button>
+                  <button type="button" class="gq-ico del" title="Delete" :aria-label="`Delete ${r.m.title}`" @click="removeMedia(r.m)"><Icon name="trash" /></button></span></template></li></TransitionGroup></section>
         </template>
         </div>
       </div>
 
-      <aside class="gq-see" aria-label="Guest phone preview">
+      </div>
+      <aside class="gq-see" v-if="phoneOn" aria-label="Guest phone preview">
         <div class="gq-phone"><iframe v-if="guestUrl" ref="phone" :src="guestUrl + '/preview'" title="What guests see"></iframe><p v-else>The hostel app's address is not set yet.</p></div>
         <p class="help" v-if="guestUrl && !previewReady">The preview opens when the hostel app at {{ guestUrl }} answers.</p>
         <p class="help" v-else-if="guestUrl">{{ dirty ? 'Preview with your unsaved changes.' : 'What guests see now.' }} In My stay here, Sign in works without a login.</p>
         <button type="button" class="btn btn-sm" v-if="previewReady" @click="again++">Scan again</button>
       </aside>
     </div>
+    <MediaDialog v-if="dialog" :item="dialog.item" :type="dialog.type" :media="media" @close="dialog = null" @done="keepMedia" />
+    <PrintDialog v-if="toPrint" :cards="toPrint" @close="toPrint = null" />
   </main>
 </template>
 
@@ -129,33 +147,42 @@
 // Codes are saved at once. Everything else waits for Save.
 import PropertyPicker from '@/components/PropertyPicker.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
+import MediaDialog from './MediaDialog.vue';
+import PrintDialog from './PrintDialog.vue';
 import { loadProperties, loadUnits, friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
-import { GUEST_URL, guestCall, guestLink, isTestAddress, qrSvg, downloadPng, printCards } from '@/lib/guest-qr.js';
-import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, youtubeId, phoneDigits, pageProblem } from '@/lib/guest-page.js';
+import { GUEST_URL, guestCall, guestLink, isTestAddress, qrSvg, downloadPng } from '@/lib/guest-qr.js';
+import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, phoneDigits, pageProblem } from '@/lib/guest-page.js';
 
 const leaveMsg = { title: 'Leave without saving?', message: 'Your changes to this guest page will be lost.', confirmText: 'Leave', danger: true };
 const TABS = [{ key: 'qr', label: 'QR code' }, { key: 'info', label: 'Property info' }, { key: 'langs', label: 'Languages' }, { key: 'contacts', label: 'Contacts' }, { key: 'media', label: 'Songs and movies' }];
 const same = p => JSON.stringify(cleanPage(p));
 
 export default {
-  components: { PropertyPicker, OptionPicker },
-  data: () => ({ properties: [], units: [], propertyId: '', unitId: '', page: null, savedAs: '', tab: 'qr', scope: '', lang: 'en', loading: true, busy: '', error: '', again: 0, previewReady: false, guestUrl: GUEST_URL, add: { url: '', title: '', type: 'songs', cat: '' }, addError: '', catError: '', find: '',
-    tabs: TABS, langs: LANGS, infoFields: INFO, privateFields: PRIVATE, contacts: CONTACTS, mediaTypes: MEDIA, cats: CATS, max: MAX, testAddress: isTestAddress() }),
+  components: { PropertyPicker, OptionPicker, MediaDialog, PrintDialog },
+  data: () => ({ properties: [], units: [], propertyId: '', unitId: '', page: null, savedAs: '', tab: 'qr', scope: '', lang: 'en', loading: true, busy: '', error: '', again: 0, previewReady: false, guestUrl: GUEST_URL, dialog: null, find: '', ticked: [], toPrint: null, media: [], place: {}, mediaRev: 0, mediaSavedAs: '[]',
+    tabs: TABS, langs: LANGS, infoFields: INFO, privateFields: PRIVATE, contacts: CONTACTS, mediaTypes: MEDIA, max: MAX, testAddress: isTestAddress() }),
   computed: {
     property() { return this.properties.find(p => p.id === this.propertyId) || {}; },
     unit() { return this.units.find(u => u.id === this.unitId); },
     unitOptions() { return this.units.map(u => ({ value: u.id, label: u.unitCode })); },
+    // Stays up while another property loads, so the page doesn't jump; hidden when that property has no units
+    phoneOn() { return !!this.properties.length && (this.loading || !!this.unit); },
+    hasPin() { return Number.isFinite(this.place.lat) && Number.isFinite(this.place.lng) && !this.place.approx; },
     code() { return this.page?.codes[this.unitId] || ''; },
     qr() { return qrSvg(this.code); },
-    withCode() { return this.units.filter(u => this.page.codes[u.id]); },
-    missing() { return this.units.filter(u => !this.page.codes[u.id]); },
-    dirty() { return !!this.page && same(this.page) !== this.savedAs; },
+    // The ticked units, or all of them when none is ticked
+    chosen() { return this.ticked.length ? this.units.filter(u => this.ticked.includes(u.id)) : this.units; },
+    withCode() { return this.chosen.filter(u => this.page.codes[u.id]); },
+    missing() { return this.chosen.filter(u => !this.page.codes[u.id]); },
+    pageDirty() { return !!this.page && same(this.page) !== this.savedAs; },
+    mediaDirty() { return !!this.page && JSON.stringify(this.media) !== this.mediaSavedAs; },
+    dirty() { return this.pageDirty || this.mediaDirty; },
     // As text, so the watcher below fires only on a real change; null while no unit is open
-    preview() { return this.page && this.unit ? JSON.stringify({ type: 'guest-preview', key: `${this.unitId}:${this.again}`, page: cleanPage(this.page), unitId: this.unitId, unit: this.unit.unitCode, property: this.property.name }) : null; }
+    preview() { return this.page && this.unit ? JSON.stringify({ type: 'guest-preview', key: `${this.unitId}:${this.again}`, page: { ...cleanPage(this.page), media: cleanMedia(this.media) }, unitId: this.unitId, unit: this.unit.unitCode, property: this.property.name }) : null; }
   },
-  watch: { preview() { this.sendPreview(); }, unit(u) { if (!u) this.previewReady = false; } },
+  watch: { preview() { this.sendPreview(); }, phoneOn(on) { if (!on) this.previewReady = false; } },
   async created() {
     try {
       this.properties = await loadProperties();
@@ -172,18 +199,19 @@ export default {
     link: guestLink,
     fromPreview(e) { if (e.source === this.$refs.phone?.contentWindow && e.origin === new URL(GUEST_URL).origin && e.data?.type === 'guest-preview-ready') { this.previewReady = true; this.sendPreview(); } },
     // Only to the hostel app's own address: it holds the Wi-Fi password being typed
-    sendPreview() { if (this.previewReady && this.preview) this.$refs.phone?.contentWindow.postMessage(JSON.parse(this.preview), new URL(GUEST_URL).origin); },
+    sendPreview() { if (this.previewReady && this.preview) this.$refs.phone?.contentWindow.postMessage({ ...JSON.parse(this.preview), place: { ...this.place } }, new URL(GUEST_URL).origin); },
     warn(e) { if (this.dirty) { e.preventDefault(); e.returnValue = ''; } },
     async open(id) {
-      this.loading = true; this.error = ''; this.propertyId = id; this.page = null; this.units = []; this.scope = ''; this.lang = 'en'; this.find = '';
+      this.loading = true; this.error = ''; this.propertyId = id; this.page = null; this.place = {}; this.units = []; this.scope = ''; this.lang = 'en'; this.find = ''; this.ticked = [];
       try {
-        const [units, { page }] = await Promise.all([loadUnits(id), guestCall('load', { propertyId: id })]);
+        const [units, { page, shared, place }] = await Promise.all([loadUnits(id), guestCall('load', { propertyId: id })]);
         if (this.propertyId !== id) return;   // another property was picked meanwhile
-        this.units = units; this.unitId = units[0]?.id || ''; this.take(page);
+        this.units = units; this.unitId = units[0]?.id || ''; this.takeMedia(shared); this.place = place; this.take(page);
       } catch (e) { if (this.propertyId === id) this.error = friendlyError(e, 'open this guest page'); }
       if (this.propertyId === id) this.loading = false;
     },
     take(page) { this.page = { ...blankPage(), ...page }; this.savedAs = same(this.page); },
+    takeMedia({ media, rev }) { this.media = media; this.mediaRev = rev; this.mediaSavedAs = JSON.stringify(media); },
     async pickProperty(id) {
       if (id === this.propertyId || (this.dirty && !(await askConfirm(leaveMsg)))) return;
       await this.open(id);
@@ -192,14 +220,22 @@ export default {
       const problem = pageProblem(cleanPage(this.page));
       if (problem) { this.tab = 'contacts'; toast.error(problem); return; }
       this.busy = 'save'; this.error = '';
-      const sent = same(this.page);
       try {
-        const { page } = await guestCall('save', { propertyId: this.propertyId, rev: this.page.rev, page: JSON.parse(sent) });
-        // Typed while it was saving: keep that, still waiting for Save
-        if (same(this.page) === sent) this.take(page); else { this.page.rev = page.rev; this.savedAs = sent; }
+        if (this.pageDirty) await this.savePage();
+        if (this.mediaDirty) await this.saveMedia();
         toast.ok('Saved. Guests see it within a minute.');
       } catch (e) { this.error = e.message; }
       this.busy = '';
+    },
+    async savePage() {
+      const sent = same(this.page);
+        const { page } = await guestCall('save', { propertyId: this.propertyId, rev: this.page.rev, page: JSON.parse(sent) });
+        // Typed while it was saving: keep that, still waiting for Save
+        if (same(this.page) === sent) this.take(page); else { this.page.rev = page.rev; this.savedAs = sent; }
+    },
+    async saveMedia() {
+      const sent = JSON.stringify(this.media), { shared } = await guestCall('saveMedia', { propertyId: this.propertyId, rev: this.mediaRev, media: JSON.parse(sent) });
+      if (JSON.stringify(this.media) === sent) this.takeMedia(shared); else { this.mediaRev = shared.rev; this.mediaSavedAs = sent; }
     },
     async makeCodes(unitIds, replace = false) {
       this.busy = 'codes'; this.error = '';
@@ -213,7 +249,21 @@ export default {
     async replace() {
       if (await askConfirm({ title: 'Replace this code?', message: `The printed code for ${this.unit.unitCode} stops working and must be printed again.`, confirmText: 'Replace code', danger: true })) await this.makeCodes([this.unitId], true);
     },
-    print(units) { printCards(units.map(u => ({ property: this.property.name, unit: u.unitCode, code: this.page.codes[u.id] }))); },
+    async removeCodes(units) {
+      const n = units.length, one = n === 1, names = units.slice(0, 5).map(u => u.unitCode).join(', ') + (n > 5 ? ` and ${n - 5} more` : '');
+      if (!(await askConfirm({ title: one ? `Delete the code of ${names}?` : `Delete ${n} codes?`, message: `${one ? 'A printed code stops' : `${names}. Printed codes stop`} working within a minute and can't be turned on again. The page content stays.`, confirmText: one ? 'Delete code' : `Delete ${n} codes`, danger: true }))) return;
+      this.busy = 'codes'; this.error = '';
+      try {
+        const ids = units.map(u => u.id);
+        for (let i = 0; i < n; i += 200) this.page.codes = (await guestCall('remove', { propertyId: this.propertyId, unitIds: ids.slice(i, i + 200) })).codes;
+        this.ticked = this.ticked.filter(id => !ids.includes(id));
+        toast.ok(one ? 'QR code deleted.' : `${n} QR codes deleted.`);
+      } catch (e) { this.error = e.message; }
+      this.busy = '';
+    },
+    // 'Generate 3 codes', 'Print 1 card'; without a number when there are none
+    count(verb, list, word) { const n = list.length; return n ? `${verb} ${n} ${word}${n === 1 ? '' : 's'}` : `${verb} ${word}s`; },
+    print(units) { this.toPrint = units.map(u => ({ property: this.property.name, unit: u.unitCode, code: this.page.codes[u.id] })); },
     png() { downloadPng(this.code, `${this.property.name} ${this.unit.unitCode}`); },
     async copy() { try { await navigator.clipboard.writeText(guestLink(this.code)); toast.ok('Link copied.'); } catch { toast.error('Could not copy. Select the link and copy it by hand.'); } },
     textOf(k) { return (this.scope ? this.page.unitInfo[this.unitId] : this.page.info)?.[this.lang]?.[k] || ''; },
@@ -235,7 +285,7 @@ export default {
     setLang(l, on) { this.page.langs = Object.keys(LANGS).filter(x => (x === l ? on : this.page.langs.includes(x))); if (!this.page.langs.includes(this.lang)) this.lang = 'en'; },
     translated(l) { return INFO.filter(f => this.page.info[l]?.[f.key]?.trim()).length; },
     badPhone(k) { const no = this.page.contacts[k].no.trim(); return !!no && !phoneDigits(no); },
-    mediaOf(type) { return this.page.media.filter(m => m.type === type); },
+    mediaOf(type) { return this.media.filter(m => m.type === type); },
     // The list as guests see it: a heading per category, then its links. `above` = the link before it in the same category
     rowsOf(type) {
       const words = this.find.toLowerCase().split(/\s+/).filter(Boolean);
@@ -244,44 +294,65 @@ export default {
         return hits.length ? [{ key: `${type}-${key}`, head: label }, ...hits.map(m => ({ key: `${type}-${m.id}`, m, cat: key, above: all[all.indexOf(m) - 1] }))] : [];
       });
     },
-    // The row moves under its new heading, so the keyboard focus is put back on it
-    async setCat(r, cat) { r.m.cat = cat; await this.$nextTick(); document.getElementById('gq-cat-' + r.key)?.focus(); },
-    addMedia() {
-      const id = youtubeId(this.add.url), { type, cat } = this.add;
-      this.addError = !id ? 'That is not a YouTube video link.' : this.page.media.some(m => m.id === id && m.type === type) ? 'That video is already in this list.' : this.page.media.length >= MAX.media ? `${MAX.media} links at most.` : '';
-      this.catError = cat ? '' : 'Choose a category.';
-      if (this.addError) { this.$refs.url.focus(); return; }
-      if (this.catError) { this.$refs.cat.focus(); return; }
-      this.page.media.push({ id, type, cat, title: this.add.title.trim() || 'Untitled video' });
-      this.add = { url: '', title: '', type, cat };   // the next link is often in the same category
+    keepMedia(data) {
+      if (this.dialog.item) Object.assign(this.dialog.item, data); else this.media.push(data);
+      this.dialog = null;
     },
-    moveUp({ m, above }) { const all = this.page.media, a = all.indexOf(above), b = all.indexOf(m); [all[a], all[b]] = [all[b], all[a]]; }
+    async removeMedia(m) {
+      if (await askConfirm({ title: 'Delete this link?', message: `Guests in every property stop seeing "${m.title}" after you press Save.`, confirmText: 'Delete', danger: true })) this.media = this.media.filter(x => x !== m);
+    },
+    moveUp({ m, above }) { const all = this.media, a = all.indexOf(above), b = all.indexOf(m); [all[a], all[b]] = [all[b], all[a]]; }
   }
 };
 </script>
 
 <style scoped>
-.gq-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; max-width: 46rem; }
+.gq-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+.gq-pick :deep(.op), .gq-pick :deep(.op-btn), .gq-pick :deep(.op-input) { width: 100%; max-width: none; }
+.gq-pick :deep(.op-btn) { height: 2.5rem; }
+.gq-pick :deep(.op-val) { display: block; max-width: 100%; }
 .gq-cols { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.75rem; align-items: start; }
 .gq .card { margin-bottom: 1rem; }
 .gq h2 { margin: 0 0 0.25rem; font-size: 1rem; }
 .gq .card > .help { margin: 0 0 1rem; }
-.gq-code { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1.25rem; align-items: center; }
+.gq-code { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.gq-code h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .gq-code figure { margin: 0; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 0.75rem; background: #fff; color: #6B7280; text-align: center; font-size: 0.8125rem; overflow: hidden; }
 .gq-code figure :deep(svg) { width: 100%; height: auto; display: block; }
 .gq-link { margin: 0 0 0.75rem; color: var(--text-2); overflow-wrap: anywhere; user-select: all; }
 .gq-code .help { margin: 0.75rem 0 0; }
 .gq-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.gq .card-head { flex-wrap: wrap; gap: 0.5rem 1rem; }
+.gq-row + .gq-row { margin-top: 0.5rem; }
+.gq .btn.gq-del { color: var(--danger); gap: 0.375rem; }
+.gq .btn.gq-del:hover:not(:disabled), .gq .btn.gq-del:focus-visible { color: var(--danger); border-color: var(--danger); background: var(--red-soft); }
+.gq-ico { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: 0.5rem; background: none; color: var(--text-2); cursor: pointer; transition: background var(--fast), color var(--fast); }
+.gq-ico:hover:not(:disabled), .gq-ico:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.gq-ico.del:hover:not(:disabled), .gq-ico.del:focus-visible { background: var(--red-soft); color: var(--danger); }
+.gq-ico:disabled { opacity: .35; cursor: default; }
+.gq-acts { display: flex; flex: none; gap: 0.125rem; }
 .gq-list { list-style: none; margin: 0; padding: 0; }
 .gq-list li { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
 .gq-list li:first-child { border-top: 0; }
 .gq-list li > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gq-list.gq-units li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 2.25rem 5.5rem; }   /* the icon column stays empty without a code, so every row lines up */
+.gq-units li { min-height: 3.25rem; padding: 0.375rem 0; }
+.gq-list.gq-units .gq-all { grid-template-columns: minmax(0, 1fr); color: var(--text-2); }
+.gq-units .pill { justify-self: center; }
+.gq-units .btn { grid-column: -2; width: 100%; }
+.gq-units b { transition: color var(--fast); }
+.gq-units .on b { color: var(--accent); }
+.gq-list .gq-link-row > img { flex: none; width: 5rem; height: 2.8125rem; object-fit: cover; border-radius: 0.375rem; background: var(--chip); }
+.gq-link-row .gq-m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gq-m b { font-weight: 600; }
 .gq-m small { display: block; color: var(--muted); }
-.gq-find { margin-bottom: 1rem; }
+.gq .gq-shared { margin: 0 0 0.75rem; font-size: 0.8125rem; }
+.gq-find { position: relative; margin-bottom: 1rem; }
+.gq-find .ui-icon { position: absolute; left: 0.875rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+.gq-find .input { width: 100%; padding-left: 2.5rem; }
 .gq-cat { min-height: 0 !important; padding: 1rem 0 0.375rem !important; }
 .gq-cat h3 { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--text-2); }
 .gq-cat + li { border-top: 0; }
-.gq-catpick { width: 8.5rem; flex: none; }
 .gq-pop { animation: pop var(--med) var(--ease); }
 .gq-rows { position: relative; }
 .gq-row-move, .gq-row-enter-active, .gq-row-leave-active { transition: transform .28s var(--ease), opacity .2s var(--ease); }
@@ -300,5 +371,5 @@ export default {
 .gq-phone p { margin: 0; padding: 45% 1.5rem; color: #fff; }
 @media (max-width: 1150px) { .gq-cols { grid-template-columns: minmax(0, 1fr); } .gq-see { position: static; } }
 @media (prefers-reduced-motion: reduce) { .gq-pop, .gq .loaded-in > * { animation: none; } .gq-row-move, .gq-row-enter-active, .gq-row-leave-active { transition: none; } }
-@media (max-width: 620px) { .gq-rows li:not(.gq-cat) { flex-wrap: wrap; } .gq-rows .gq-m { flex-basis: 100% !important; } .gq-pick, .gq-code, .gq-contact { grid-template-columns: minmax(0, 1fr); } .gq-code figure { max-width: 14rem; } }
+@media (max-width: 620px) { .gq-list .gq-link-row { gap: 0.5rem; } .gq-list .gq-link-row > img { width: 3.5rem; height: 2rem; } .gq-list.gq-units li { grid-template-columns: minmax(0, 1fr) 4.75rem 2.25rem 5rem; gap: 0.5rem; } .gq-pick, .gq-code, .gq-contact { grid-template-columns: minmax(0, 1fr); } .gq-code figure { max-width: 14rem; } }
 </style>

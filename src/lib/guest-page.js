@@ -2,28 +2,32 @@
 // The page guests see is a separate app, widebedHostelApp. It reads these records: KEEP IN STEP with its src/lib/guest-page.js (keys, LANGS, CODE_OK).
 //   guestPages/{propertyId}  what staff set (written only by api/guest.js):
 //     langs ['en', ...]                                       English is always on
-//     info { <lang>: { welcome, wifi, times, bus, rules } }   unitInfo { <unitId>: { <lang>: {...} } }   a unit's own text wins, field by field
-//     contacts { cs | bus | fo: { no, hrs, wa } }             media [{ id, type 'songs' | 'movies', cat, title }]   id = the YouTube video id, cat = a key in CATS
+//     info { <lang>: { welcome, place, wifi, times, bus, rules } }   unitInfo { <unitId>: { <lang>: {...} } }   a unit's own text wins, field by field
+//     contacts { cs | bus | fo: { no, hrs, wa } }
 //     priv { wpw, note }   unitPriv { <unitId>: {...} }       shown only to a signed-in tenant during their stay
 //     codes { <unitId>: code }   rev (goes up on every save)  updatedBy, updatedByName, updatedAt
+//   guestShared/media        { media [{ id, type 'songs' | 'movies', cat, title }], rev, updatedBy, updatedByName, updatedAt }
+//     the songs and movies, one list for every property. id = the YouTube video id, cat = a key in CATS
+//     'bus' = Transport (it was only the shuttle bus at first; the key stays so nothing saved is lost)
+//   guestPhotos/{propertyId} { fileId, v, type, data }      a small copy (base64) of properties/{id}.photoFileId, made by api/guest.js: the hostel app can't open Drive
 //   guestCodes/{code}        { propertyId, unitId, active, createdAt, createdBy }   a replaced code stays here with active false
 import { can } from './access.js';
 
 export const LANGS = { en: 'English', ms: 'Bahasa Melayu', zh: '中文', ta: 'தமிழ்', ja: '日本語' };
 export const INFO = [
-  { key: 'welcome', label: 'Welcome message' }, { key: 'wifi', label: 'Wi-Fi' }, { key: 'times', label: 'Check-in and check-out' },
-  { key: 'bus', label: 'Shuttle bus' }, { key: 'rules', label: 'House rules' }
+  { key: 'welcome', label: 'Welcome message' }, { key: 'place', label: 'About the property', help: 'One per line, such as Gym: Level 8, 7:00 am to 10:00 pm. Guests see each line with its own icon.' }, { key: 'wifi', label: 'Wi-Fi' }, { key: 'times', label: 'Check-in and check-out' },
+  { key: 'bus', label: 'Transport', help: 'One per line: train, bus, shuttle, taxi or parking.' }, { key: 'rules', label: 'House rules' }
 ];
 export const PRIVATE = [{ key: 'wpw', label: 'Wi-Fi password' }, { key: 'note', label: 'Note for the unit' }];
-export const CONTACTS = [{ key: 'cs', label: 'Customer service' }, { key: 'bus', label: 'Shuttle bus' }, { key: 'fo', label: 'Front office' }];
+export const CONTACTS = [{ key: 'cs', label: 'Customer service' }, { key: 'bus', label: 'Transport' }, { key: 'fo', label: 'Front office' }];
 export const MEDIA = [{ key: 'songs', label: 'Songs' }, { key: 'movies', label: 'Movies' }];
 // The category of a link, in the order guests see them. The hostel app has the translated names: add a new key there too (its guest-page.js and guest-words.js).
 export const CATS = {
   songs: [{ key: 'emotional', label: 'Emotional' }, { key: 'party', label: 'Party' }, { key: 'workout', label: 'Workout' }, { key: 'chill', label: 'Chill' }, { key: 'other', label: 'Others' }],
-  movies: [{ key: 'action', label: 'Action' }, { key: 'comedy', label: 'Comedy' }, { key: 'romance', label: 'Romance' }, { key: 'horror', label: 'Horror' }, { key: 'family', label: 'Family' }, { key: 'other', label: 'Others' }]
+  movies: [{ key: 'action', label: 'Action' }, { key: 'scifi', label: 'Sci-fi' }, { key: 'comedy', label: 'Comedy' }, { key: 'romance', label: 'Romance' }, { key: 'drama', label: 'Drama' }, { key: 'horror', label: 'Horror' }, { key: 'family', label: 'Family' }, { key: 'other', label: 'Others' }]
 };
 export const catOf = m => (CATS[m.type]?.some(c => c.key === m.cat) ? m.cat : 'other');
-export const MAX = { info: 1500, priv: 300, phone: 30, hours: 80, title: 120, media: 100 };
+export const MAX = { info: 1500, priv: 300, phone: 30, hours: 80, title: 120, media: 200 };
 
 // Who may set guest pages: the same people as the check-in guide (lib/checkin.js canCheckIn), never the AI Agent
 export const canGuestPage = me => !!me && !!me.role && me.role !== 'ai'
@@ -56,7 +60,7 @@ export function phoneDigits(no) {
 }
 
 export const blankPage = () => ({
-  langs: ['en', 'ms', 'zh'], info: {}, unitInfo: {}, priv: {}, unitPriv: {}, media: [], codes: {}, rev: 0,
+  langs: ['en', 'ms', 'zh'], info: {}, unitInfo: {}, priv: {}, unitPriv: {}, codes: {}, rev: 0,
   contacts: Object.fromEntries(CONTACTS.map(c => [c.key, { no: '', hrs: '', wa: false }]))
 });
 
@@ -78,11 +82,14 @@ export function cleanPage(p) {
     contacts: Object.fromEntries(CONTACTS.map(({ key }) => {
       const c = obj(obj(s.contacts)[key]);
       return [key, { no: text(c.no, MAX.phone), hrs: text(c.hrs, MAX.hours), wa: c.wa === true }];
-    })),
-    media: (Array.isArray(s.media) ? s.media : []).filter(m => m && /^[\w-]{11}$/.test(m.id || '') && MEDIA.some(t => t.key === m.type))
-      .slice(0, MAX.media).map(m => ({ id: m.id, type: m.type, cat: catOf(m), title: text(m.title, MAX.title) || 'Untitled video' }))
+    }))
   };
 }
+// Where the building is, from properties/{id}: its address and its pin on the Property Map. The hostel app has the same function.
+export const placeOf = p => ({ address: [p?.info?.address, p?.info?.city].filter((v, i, all) => v && !(i && all[0]?.includes(v))).join(', '), lat: p?.location?.lat, lng: p?.location?.lng, approx: p?.location?.approx === true });
+// The shared songs and movies
+export const cleanMedia = list => (Array.isArray(list) ? list : []).filter(m => m && /^[\w-]{11}$/.test(m.id || '') && MEDIA.some(t => t.key === m.type))
+  .slice(0, MAX.media).map(m => ({ id: m.id, type: m.type, cat: catOf(m), title: text(m.title, MAX.title) || 'Untitled video' }));
 // What stops a save, in words for staff ('' = nothing)
 export function pageProblem(p) {
   const bad = CONTACTS.find(c => p.contacts[c.key].no && !phoneDigits(p.contacts[c.key].no));

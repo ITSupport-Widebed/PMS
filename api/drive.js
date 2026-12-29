@@ -479,6 +479,20 @@ async function resized(tok, thumb, w) {
   } catch { return null; }
 }
 
+// A building photo (property-photos) in a size for phones, for api/guest.js only, which checks who may: { type, data (base64) }
+export async function buildingPhoto(fileId) {
+  if (!SAFE.test(fileId || '')) throw new HttpError(400, 'Bad request.');
+  const kind = 'property-photos', tok = await driveToken('main');
+  const meta = await (await g(`${API}/files/${fileId}?fields=mimeType,size,parents,appProperties,thumbnailLink&supportsAllDrives=true`, tok)).json();
+  if (meta.appProperties?.pms !== kind && !await insideKind(tok, meta.parents, await folder(tok, rootId('main'), KINDS[kind]))) throw new HttpError(403, 'That file is not a building photo.');
+  const small = await resized(tok, meta.thumbnailLink, 1000);
+  const pic = small || (/^image\/(webp|jpeg|png)$/.test(meta.mimeType || '') && +meta.size < 600000
+    ? { type: meta.mimeType, buf: Buffer.from(await (await g(`${API}/files/${fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer()) } : null);
+  // A Firestore record holds 1 MB at most
+  if (!pic || pic.buf.length > 600000) throw new HttpError(413, 'The photo is too large to copy.');
+  return { type: pic.type, data: pic.buf.toString('base64') };
+}
+
 // ---- Job applications (9 Dec 2026), for api/apply.js only, which checks who may. HR's Drive:
 // Job Applications / <AP-0001> / Resume | Payslip. Every file is tagged with its application id.
 const FILE_FIELDS = 'id,name,mimeType,size,webViewLink';

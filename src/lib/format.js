@@ -4,6 +4,12 @@ const MONTHS = ['January','February','March','April','May','June','July','August
 export const monthName = ym => { const [y, m] = ym.split('-'); return `${MONTHS[+m - 1]} ${y}`; };
 export const shortMonth = ym => MONTHS[+ym.split('-')[1] - 1].slice(0, 3);
 export const ddmm = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '';
+// 29 Dec 2026 (Khairul): the month Owner Payouts opens on: this month from the 20th, else last month (Malaysia time)
+export const payoutMonth = (now = new Date()) => {
+  const my = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' }));
+  const d = new Date(my.getFullYear(), my.getMonth() - (my.getDate() >= 20 ? 0 : 1), 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
 // Malaysia time, so the default month is right even late at night.
 export function monthOffset(offset) {
   const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' }));

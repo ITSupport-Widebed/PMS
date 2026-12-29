@@ -7,7 +7,7 @@ import { markRaw } from 'vue';
 import { setDoc, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, writeBatch, updateDoc, arrayUnion, arrayRemove, serverTimestamp, deleteField } from 'firebase/firestore';
 import { forgetBranches } from '@/lib/branches.js';
 import { db } from '@/lib/firebase.js';
-import { listen } from '@/lib/use-live.js';
+import { listen, joinStatus } from '@/lib/use-live.js';
 import { DEFAULT_OTA, DM_STARTER } from '@/lib/engine.js';
 import { FEE_TYPES, arrangementsOf, rememberArrangements, arrangementName, arrangementType, knownArrangement } from '@/lib/fee-types.js';
 import { loadUnits, loadSetup, latestVersion, audit, friendlyError } from '@/lib/finance-data.js';
@@ -343,18 +343,19 @@ export async function loadOfflineBookings(propertyId) {
 // Live version for ONE property (6 Nov 2026, lib/use-live.js): bookings and their payments, so a booking or payment
 // added or changed by someone else shows without a refresh. onData gets the same { bookings, paid, pays } as above.
 // "All properties" stays on loadOfflineBookings (too many reads to keep live). Returns stop().
-export function watchOfflineBookings(propertyId, onData, onError) {
+export function watchOfflineBookings(propertyId, onData, onError, onStatus) {
+  const track = joinStatus(2, onStatus);
   let bookings = null, paid, pays, payReady = false;
   const push = () => { if (bookings && payReady) onData({ bookings, paid, pays }); };
   const stops = [
     listen(query(collection(db, 'offlineBookings'), where('propertyId', '==', propertyId), limit(300)), rows => {
       bookings = rows.sort((a, b) => (b.arrival || '').localeCompare(a.arrival || '')); push();
-    }, { onError }),
+    }, { onError, onStatus: track(0) }),
     listen(query(collection(db, 'offlinePayments'), where('propertyId', '==', propertyId), limit(500)), rows => {
       paid = {}; pays = {};
       rows.forEach(x => addPay(paid, pays, x));
       payReady = true; push();
-    }, { onError: () => { paid = null; pays = null; payReady = true; push(); } })   // no access to payments: the amount shows a dash
+    }, { onError: () => { paid = null; pays = null; payReady = true; push(); }, onStatus: (s, d) => track(1)(s === 'error' ? 'live' : s, d) })   // no access to payments: the amount shows a dash
   ];
   return () => stops.forEach(stop => stop());
 }

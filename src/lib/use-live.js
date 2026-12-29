@@ -150,6 +150,17 @@ export function stopEverything() { [...active].forEach(stop => stop()); }
 let signedIn = false;
 onAuthStateChanged(auth, user => { if (!user && signedIn) stopEverything(); signedIn = !!user; });
 
+// One status for a helper that listens to several things (29 Dec 2026): live only when every one of them is.
+// Give each listener track(i) as its onStatus. A page using liveUse() passes this.liveTrack(key) as onStatus.
+export function joinStatus(count, onStatus) {
+  const all = Array(count).fill('connecting');
+  let last = null;
+  return i => (status, lastUpdated) => {
+    all[i] = status; if (lastUpdated > last) last = lastUpdated;
+    onStatus?.(['error', 'offline', 'connecting'].find(s => all.includes(s)) || 'live', last);
+  };
+}
+
 // For <script setup>
 export function useLive() {
   const status = ref('connecting'), lastUpdated = ref(null), stops = new Set();

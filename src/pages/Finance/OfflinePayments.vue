@@ -322,7 +322,7 @@ export default {
         this.baseRows = rows; this.hasOlder = parts[0].length >= n; this.olderBusy = false; this.loading = false;
         if (this.hasOlder) this.wholeGroups(rows, parts[0]);
         this.mergeRows();
-      }, e => { this.error = e.friendly || friendlyError(e, 'load the offline payments'); this.loading = false; this.olderBusy = false; }, id => doc(db, 'offlinePayments', id)));
+      }, e => { this.error = e.friendly || friendlyError(e, 'load the offline payments'); this.loading = false; this.olderBusy = false; }, id => doc(db, 'offlinePayments', id), this.liveTrack('list')));
     },
     // A group paid together is one row with a total, so a group reaching past what is loaded is read whole
     wholeGroups(rows, recent) {

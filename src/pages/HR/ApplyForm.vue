@@ -7,7 +7,7 @@
       </div>
     </div>
     <header class="ap-top">
-      <div class="ap-brand"><img class="ap-logo" src="/logo-mark.png" alt="Widebed" width="40" height="40"><span><b>Widebed</b><small>{{ form ? form.title : 'Employment application' }}</small></span></div>
+      <div class="ap-brand"><img class="ap-logo" src="/logo-mark.png" alt="Widebed" width="40" height="40"><span><b>Widebed</b><small>{{ form ? form.title : 'Employment Application' }}</small></span></div>
       <button type="button" class="ap-theme" :aria-pressed="String(dark)" aria-label="Dark mode" @click="toggleDark">
         <span class="ap-sw" aria-hidden="true"><i></i></span>{{ dark ? 'Dark' : 'Light' }}
       </button>

@@ -659,6 +659,8 @@ import { clock, loadConfig as loadAttendanceCfg, DEFAULT_CFG as ATT_DEFAULT, loa
 import { loadSchedules, planFor } from '@/pages/HR/workdays.js';
 import { loadLeaveTypes, typeLabel } from '@/pages/HR/leave.js';
 import { db } from '@/lib/firebase.js';
+import { planDutyJobs } from '@/lib/duty-plan.js';
+import { applyDutyJobs } from '@/lib/duty-jobs.js';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 
 // Minutes since midnight now, Malaysia time
@@ -1064,7 +1066,9 @@ export default {
       try {
         const fresh = await loadRoster([d]);
         const mine = rows.map(r => ({ uid: p.uid, name: p.name, propertyId: r.propertyId, propertyName: this.propName(r.propertyId, r.propertyName), shift: r.shift || 'full', units: r.units || [] }));
-        await saveRosterDay(d, [...(fresh[d] || []).filter(x => x.uid !== p.uid), ...mine], me);
+        const entries = [...(fresh[d] || []).filter(x => x.uid !== p.uid), ...mine];
+        await saveRosterDay(d, entries, me);
+        await this.giveJobs([{ date: d, entries }], [p.uid]);
         await this.load();
         this.daySaved = msg;
       } catch (e) { this.dayErr = friendlyError(e, 'save the duty'); }
@@ -1280,7 +1284,7 @@ export default {
         // Read the days again first, so changes someone else just made are kept
         const fresh = await loadRoster(dates);
         let added = 0;
-        const told = [];
+        const told = [], saved = [];
         // Units picked, per property (none for a property = the whole property)
         const unitsOf = pid => a.units.filter(id => this.units.find(u => u.id === id)?.propertyId === pid);
         for (const d of dates) {
@@ -1299,13 +1303,26 @@ export default {
             changed++;
           }
           if (changed) { told.push(...await saveRosterDay(d, list, me, { tell: false })); added += changed; }
+          saved.push({ date: d, entries: list });
         }
         tellDuties(told, me);   // 9 Dec 2026: one message per person
         this.add = null;
         toast(added ? `${added} ${added === 1 ? 'duty' : 'duties'} added` : 'Already on the roster, nothing added');
+        await this.giveJobs(saved, a.uids);
         await this.load();
       } catch (err) { a.error = friendlyError(err, 'add the duty'); }
       this.busy = false;
+    },
+    // 29 Dec 2026 (Khairul): units ticked on a duty become that person's cleanings for the day (lib/duty-plan.js)
+    async giveJobs(days, uids) {
+      const plan = planDutyJobs(days, uids, this.requests, this.today);
+      const n = plan.create.length + plan.assign.length, off = plan.cancel.length;
+      if (!n && !off) return;
+      if (n > 30 && !(await askConfirm({ title: `Assign ${n} cleanings?`, message: 'One for each ticked unit on each day. The duty is saved either way.', confirmText: 'Assign' }))) return;
+      try {
+        await applyDutyJobs(plan, { units: this.units, requests: this.requests, cfg: this.cfg }, me);
+        toast([n ? `${n} ${n === 1 ? 'cleaning' : 'cleanings'} assigned` : '', off ? `${off} cancelled` : ''].filter(Boolean).join(', '));
+      } catch (e) { toast.error('The duty is saved, but not all cleanings were assigned. ' + friendlyError(e, 'assign them')); }
     },
     async saveEdit() {
       const e = this.edit; e.error = '';
@@ -1320,11 +1337,12 @@ export default {
         // Read the days again first, so a change someone else just made to other people is kept
         const targets = [e.day, ...e.also];
         const fresh = await loadRoster(targets);
-        const told = [];
-        for (const d of targets) told.push(...await saveRosterDay(d, [...(fresh[d] || []).filter(x => x.uid !== e.uid), ...rows], me, { tell: false }));
+        const told = [], saved = targets.map(d => ({ date: d, entries: [...(fresh[d] || []).filter(x => x.uid !== e.uid), ...rows] }));
+        for (const x of saved) told.push(...await saveRosterDay(x.date, x.entries, me, { tell: false }));
         tellDuties(told, me);   // 9 Dec 2026: one message per person
         this.edit = null;
         toast('Duty saved');
+        await this.giveJobs(saved, [e.uid]);
         await this.load();
       } catch (err) { e.error = friendlyError(err, 'save the duty'); }
       this.busy = false;

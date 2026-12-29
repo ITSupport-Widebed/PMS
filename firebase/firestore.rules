@@ -1,4 +1,7 @@
 rules_version = '2';
+// Draft 1.93, 29 Dec 2026 (Khairul): config/housekeeping may hold checklist (the room checklist, at most 20 rows).
+//   cleaningRequests may hold report (the answers), set when it is marked done.
+//   unitQr/{code} (unit QR stickers): created and disabled with the unitQr tick; any staff may read one code.
 // Draft 1.92, 28 Dec 2026 (Khairul): config/championBoard (who is left off the Monthly Champion ranking): HR and Directors.
 //   config/attendance also allows the four champ* scoring fields, so HR can save Office settings again.
 // Draft 1.91, 28 Dec 2026 (Khairul): applicationSettings/offerEmail (the offer email's header, subject and message): HR and
@@ -1206,7 +1209,7 @@ service cloud.firestore {
     match /config/housekeeping {
       allow read: if hkAdmin() || isHK();
       allow write: if hkAdmin()
-        && newKeysOnly(['slots', 'types', 'days', 'noticeDays', 'aheadDays', 'placeMap', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['slots', 'types', 'days', 'noticeDays', 'aheadDays', 'placeMap', 'note', 'checklist', 'updatedBy', 'updatedByName', 'updatedAt'])
         && nd().slots is list && nd().slots.size() >= 1 && nd().slots.size() <= 10
         && nd().types is list && nd().types.size() >= 1 && nd().types.size() <= 10
         && nd().days is list && nd().days.size() >= 1 && nd().days.size() <= 7
@@ -1214,6 +1217,7 @@ service cloud.firestore {
         && nd().aheadDays is int && nd().aheadDays >= 1 && nd().aheadDays <= 60
         && nd().placeMap is map && nd().placeMap.size() <= 60
         && sMax(nd().note, 500)
+        && lMax(nd().get('checklist', []), 20)
         && hkBy(nd());
     }
 
@@ -1238,6 +1242,17 @@ service cloud.firestore {
         && hkBy(nd());
     }
 
+    // Draft 1.93: unit QR codes (lib/unit-qr.js). Never deleted; the only change is disabling one.
+    match /unitQr/{code} {
+      allow get: if anyStaff();
+      allow list: if can('unitQr.view') && hkProp(od().propertyId);
+      allow create: if can('unitQr.view') && hkProp(nd().propertyId) && unitIn(nd().propertyId) && code.matches('^[A-Za-z0-9]{12}$')
+        && newKeysOnly(['propertyId', 'unitId', 'unitCode', 'disabled', 'createdBy', 'createdByName', 'createdAt'])
+        && nd().disabled == false && sMax(nd().unitCode, 60) && nd().createdBy == me() && sMax(nd().createdByName, 120);
+      allow update: if can('unitQr.view') && hkProp(od().propertyId) && changed().hasOnly(['disabled', 'disabledByName', 'disabledAt'])
+        && nd().disabled == true && sMax(nd().disabledByName, 120);
+    }
+
     // Draft 1.55: check-in guides (lib/checkin.js). The tenant portal server reads them.
     function ciStaff() { return isDirector() || opsRole() || (anyStaff() && !isAI() && portfolioViewer()); }   // Draft 1.83
     match /checkInGuides/{gid} {
@@ -1256,7 +1271,7 @@ service cloud.firestore {
         return ['linkId', 'source', 'status', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'tenantName', 'phone', 'bookingRef',
           'date', 'slotId', 'slotLabel', 'slotTime', 'typeId', 'typeLabel', 'points', 'notes', 'payMethod', 'amount', 'offlinePaymentId', 'cashPhoto',
           'assignedUid', 'assignedName', 'assignedBy', 'assignedByName', 'assignedAt', 'rejectReason', 'closedBy', 'closedByName', 'closedAt',
-          'doneBy', 'doneByName', 'doneAt', 'doneNote', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
+          'doneBy', 'doneByName', 'doneAt', 'doneNote', 'report', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
       }
       function rqOk(d) {
         return d.keys().hasOnly(rqKeys()) && d.status in ['pending', 'assigned', 'done', 'rejected', 'cancelled'] && hkDay(d.date)
@@ -1265,7 +1280,7 @@ service cloud.firestore {
           && d.get('payMethod', '') in ['', 'cash', 'qr', 'bank']
           && d.get('amount', 0) is number && sMax(d.get('cashPhoto', ''), 300)
           && sMax(d.get('rejectReason', ''), 300)
-          && sMax(d.get('doneNote', ''), 300) && hkBy(d);
+          && sMax(d.get('doneNote', ''), 300) && d.get('report', {}) is map && hkBy(d);
       }
       allow read: if (hkAdmin() && hkProp(od().get('propertyId', ''))) || (isHK() && od().get('assignedUid', '') == me());
       // Draft 1.85 (Swap unit): Bookings Full move a booking's open requests with it
@@ -1285,8 +1300,8 @@ service cloud.firestore {
       // The housekeeper it is assigned to marks it done
       allow update: if isHK() && od().get('assignedUid', '') == me() && od().status == 'assigned'
         && nd().status == 'done'
-        && changed().hasOnly(['status', 'doneBy', 'doneByName', 'doneAt', 'doneNote', 'cashPhoto', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && sMax(nd().get('cashPhoto', ''), 300)
+        && changed().hasOnly(['status', 'doneBy', 'doneByName', 'doneAt', 'doneNote', 'report', 'cashPhoto', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && sMax(nd().get('cashPhoto', ''), 300) && nd().get('report', {}) is map
         && nd().doneBy == me() && nd().doneAt == request.time
         && sMax(nd().get('doneNote', ''), 300) && hkBy(nd());
       allow delete: if false;

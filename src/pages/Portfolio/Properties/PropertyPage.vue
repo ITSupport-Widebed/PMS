@@ -36,6 +36,7 @@
       </div>
 
       <CheckInTab v-if="ptab === 'checkin'" :property="property" :units="units" />
+      <QrTab v-if="ptab === 'qr'" :property="property" :units="units" :owners="owners" />
 
       <template v-if="!acc.viewOnly">
         <!-- Fees & rates and OTA commissions read the rate version each time the tab opens (and on Refresh) -->
@@ -84,12 +85,14 @@ import RatesTab from './tabs/RatesTab.vue';
 import AuditTab from './tabs/AuditTab.vue';
 import CheckInTab from './tabs/CheckInTab.vue';
 import { canCheckIn } from '@/lib/checkin.js';
+import QrTab from './tabs/QrTab.vue';
+import { canUnitQr } from '@/lib/unit-qr.js';
 
 const me = useSession();
 
 export default {
   popups: true,   // 16 Nov 2026: shown inside PropertiesRoute, so it opts in to the corner popups (lib/page-popups.js)
-  components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, OwnersList, OwnerDrawer, PropertyDrawer, UnitDrawer, OverviewTab, UnitsTab, RatesTab, AuditTab, CheckInTab },
+  components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, OwnersList, OwnerDrawer, PropertyDrawer, UnitDrawer, OverviewTab, UnitsTab, RatesTab, AuditTab, CheckInTab, QrTab },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open unit, property or owner drawer opens again (each drawer
   // puts back its own typing) and the unit filter comes back. Property, tab and month are in the address.
   draft: {
@@ -110,7 +113,9 @@ export default {
   data() {
     const q = this.$route.query, base = portfolioAccess(me.role, me);
     // 10 Dec 2026: the Check-in guide tab, for Directors, Operations and (24 Dec) anyone with Portfolio access
-    const acc = canCheckIn(me) ? { ...base, PTABS: [...base.PTABS, { key: 'checkin', label: 'Check-in guide' }] } : base;
+    // 29 Dec 2026: the QR codes tab, with the Unit QR codes tick
+    const tabs = [...base.PTABS, ...(canCheckIn(me) ? [{ key: 'checkin', label: 'Check-in guide' }] : []), ...(canUnitQr(me) ? [{ key: 'qr', label: 'QR codes' }] : [])];
+    const acc = { ...base, PTABS: tabs };
     const asOf = q.month || monthOffset(0);
     const months = Array.from({ length: 25 }, (_, i) => monthOffset(1 - i));
     if (!months.includes(asOf)) months.push(asOf);

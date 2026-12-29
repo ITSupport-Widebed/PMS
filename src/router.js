@@ -4,9 +4,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { SITE_TITLE } from '@/lib/site-title.js';
 import { signOut } from 'firebase/auth';
-import { auth, ALLOWED_ROLES, markSeen } from './lib/firebase.js';
+import { auth, ALLOWED_ROLES, markSeen, configMissing } from './lib/firebase.js';
 import { canOpen, can, canStaffAccounts, canAuditLog } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
+import { toast } from './lib/toast.js';
 import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 import { homeFor } from './nav.js';
 import { useSession } from './stores/session.js';
@@ -65,10 +66,12 @@ const routes = [
   // Directors and Operations (lib/cleaning.js). One address per tab. Housekeepers have their own My Cleaning Tasks page.
   // 2 Dec 2026: Requests is a Housekeeping tab again (the Cleaning Requests page is gone). Old addresses redirect:
   // .../housekeeping/links (old tenant links) and /Operations/cleaning-requests[/requests|/links] -> .../housekeeping/requests.
-  page(HK_PATH + '/:tab(today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
+  page(HK_PATH + '/:tab(frontdesk|today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
   { path: HK_PATH + '/links', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
   { path: CR_PATH + '/:tab(requests|links)?', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
-  page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),
+  page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper, viewKey: 'my-cleaning' }),   // viewKey: clearing ?scan= must not reload the page
+  // 29 Dec 2026: what a unit QR sticker holds. A phone's own camera opens this.
+  { path: '/u/:code', redirect: to => ({ path: MY_TASKS_PATH, query: { scan: to.params.code } }) },
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.
@@ -177,12 +180,26 @@ const routes = [
   { path: '/home', redirect: () => homeFor(useSession().role) }
 ];
 
+const SCAN_KEY = 'pms-unit-scan';
+
 export const router = createRouter({ history: createWebHistory(), routes, scrollBehavior: () => ({ top: 0 }) });
 
 router.beforeEach(async to => {
+  // Signed in already: the start address goes straight to the dashboard (or first page), no sign-in screen first
+  if (to.path === '/' && !configMissing && !('noaccess' in to.query)) {
+    const me = await useSession().check();
+    if (me.user && ALLOWED_ROLES.includes(me.role)) return { path: me.weakPassword ? '/change-password' : homeFor(me.role) };
+  }
   if (to.meta.public) return true;
   const me = await useSession().check();
-  if (!me.user) return { path: '/' };
+  // A scanned sticker is remembered through sign-in (29 Dec 2026)
+  if (!me.user) { if (to.query.scan) sessionStorage.setItem(SCAN_KEY, String(to.query.scan)); return { path: '/' }; }
+  const scan = sessionStorage.getItem(SCAN_KEY);
+  if (scan && to.path !== '/change-password') {
+    sessionStorage.removeItem(SCAN_KEY);
+    if (isHousekeeper(me) && !to.query.scan) return { path: MY_TASKS_PATH, query: { scan } };
+  }
+  if (to.query.scan && to.path === MY_TASKS_PATH && !isHousekeeper(me)) toast.info('Unit QR codes are for housekeepers.');
   // Tickable pages need their View tick (Directors always have it); the rest follow the role list.
   if (!canOpen(to.meta, me, ALLOWED_ROLES)) {
     if (ALLOWED_ROLES.includes(me.role)) return { path: homeFor(me.role) };

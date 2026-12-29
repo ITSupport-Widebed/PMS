@@ -8,7 +8,8 @@
 //
 // Data (rules Draft 1.36, KEEP IN STEP WITH firebase/firestore.rules "Housekeeping"):
 //   config/housekeeping       { slots [{ id, label, time }], days [ISO weekday 1..7], noticeDays, aheadDays,
-//                               types [{ id, label, points }], placeMap { attendancePlaceName: propertyId }, note, updatedBy, updatedByName, updatedAt }
+//                               types [{ id, label, points }], placeMap { attendancePlaceName: propertyId }, note,
+//                               checklist (29 Dec 2026, lib/hk-checklist.js), updatedBy, updatedByName, updatedAt }
 //   housekeepingRoster/{YYYY-MM-DD}  { date, entries [{ uid, name, propertyId, propertyName, shift, units }], updatedBy, updatedByName, updatedAt }
 //     units (1 Dec 2026): unit ids of that property the person is assigned to; empty = the whole property
 //                               shift = 'full' or a slot id. Who is planned where; the clock-in (attendance) shows where they really were.
@@ -19,6 +20,7 @@
 //                               date, slotId, slotLabel, slotTime, typeId, typeLabel, points, notes, payMethod 'cash' | 'qr' | 'bank' (bank transfer, 7 Dec 2026), amount, offlinePaymentId,
 //                               assignedUid, assignedName, assignedBy, assignedByName, assignedAt,
 //                               rejectReason, closedBy, closedByName, closedAt, doneBy, doneByName, doneAt, doneNote,
+//                               report (29 Dec 2026, the room checklist: see lib/hk-checklist.js),
 //                               createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
 //     Portal requests: linkId 'bk_<bookingId>', source 'portal'. QR or bank transfer is paid only after a housekeeper is assigned (offlinePaymentId set by the portal server).
 //   status: pending (waiting for Operations) -> assigned (a housekeeper picked) -> done (housekeeper or Operations).
@@ -30,6 +32,7 @@ import { audit } from '@/lib/finance-data.js';
 import { myDay } from '@/lib/maintenance.js';
 import { notifyUser, notifyGroup } from '@/services/notificationService.js';
 import { MY_TASKS_PATH } from '@/lib/cleaning-access.js';
+import { cleanChecklist, checklistFrom, isDefaultChecklist, reportLabels } from '@/lib/hk-checklist.js';
 
 // 9 Dec 2026 (Khairul): housekeeping notifications. Best effort: never blocks or undoes a save.
 const quietly = p => p.catch(e => console.warn('Notification not sent:', e));
@@ -101,6 +104,7 @@ export async function loadHkConfig() {
     aheadDays: Number.isInteger(c.aheadDays) ? c.aheadDays : DEFAULT_HK_CFG.aheadDays,
     placeMap: c.placeMap && typeof c.placeMap === 'object' ? c.placeMap : {},
     note: typeof c.note === 'string' ? c.note : '',
+    checklist: checklistFrom(c.checklist),
     updatedByName: c.updatedByName || ''
   };
 }
@@ -141,17 +145,20 @@ export function cleanHkConfig(c) {
   if (!Number.isInteger(aheadDays) || aheadDays < 1 || aheadDays > 60) throw new Error('How far ahead must be 1 to 60 days.');
   if (aheadDays < noticeDays) throw new Error('How far ahead must be at least the days of notice.');
   const placeMap = Object.fromEntries(Object.entries(c.placeMap || {}).filter(([k, v]) => k && v).slice(0, 60).map(([k, v]) => [String(k).slice(0, 60), String(v)]));
-  return { slots, types, days, noticeDays, aheadDays, placeMap, note: String(c.note || '').trim().slice(0, 500) };
+  return { slots, types, days, noticeDays, aheadDays, placeMap, note: String(c.note || '').trim().slice(0, 500), checklist: cleanChecklist(c.checklist) };
 }
 export async function saveHkConfig(c, me) {
-  const data = { ...cleanHkConfig(c), updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() };
+  const clean = cleanHkConfig(c);
+  const data = { ...clean, updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() };
+  // The starting checklist is not written, so the other settings still save before rules Draft 1.93 is published
+  if (isDefaultChecklist(data.checklist)) delete data.checklist;
   const b = writeBatch(db);
   b.set(doc(db, 'config', 'housekeeping'), data);
   audit(b, me, { action: 'housekeeping.settings', entity: 'config/housekeeping',
     changes: [{ field: 'time slots', to: data.slots.map(s => s.label).join(', ') }, { field: 'cleaning types', to: data.types.map(t => `${t.label} (${addText(t)}, ${t.points} pts)`).join(', ') },
-      { field: 'days', to: data.days.map(d => DAY_SHORT[d]).join(', ') }, { field: 'notice / ahead', to: `${data.noticeDays} / ${data.aheadDays} days` }] });
+      { field: 'days', to: data.days.map(d => DAY_SHORT[d]).join(', ') }, { field: 'notice / ahead', to: `${data.noticeDays} / ${data.aheadDays} days` }, { field: 'checklist', to: clean.checklist.map(r => r.label).join(', ') }] });
   await b.commit();
-  return data;
+  return { ...data, checklist: clean.checklist };
 }
 
 // ---------- Housekeepers ----------
@@ -312,15 +319,15 @@ export async function closeRequest(r, status, reason, me) {
 }
 // Done: by the housekeeper it was assigned to, or by Operations for them. The points go to the assigned housekeeper.
 // cashPhoto (2 Dec 2026): the Drive folder of the housekeeper's photo of a cash payment (rules Draft 1.33)
-export async function markDone(r, note, me, cashPhoto = '') {
+export async function markDone(r, note, me, cashPhoto = '', report = null) {
   if (r.status !== 'assigned') throw new Error('Only an assigned cleaning can be marked done.');
   await updateDoc(doc(db, 'cleaningRequests', r.id), {
     status: 'done', doneBy: me.user.uid, doneByName: (me.name || '').slice(0, 120), doneAt: serverTimestamp(), doneNote: String(note || '').trim().slice(0, 300),
-    ...(cashPhoto ? { cashPhoto: String(cashPhoto).slice(0, 300) } : {}), ...by(me)
+    ...(cashPhoto ? { cashPhoto: String(cashPhoto).slice(0, 300) } : {}), ...(report ? { report } : {}), ...by(me)
   });
   // 9 Dec 2026: Operations with that property are told when the housekeeper marks it done
   if (me.user.uid === r.assignedUid) quietly(notifyGroup({ roles: ['operations'], propertyId: r.propertyId || null, type: 'cleaning', link: '/Operations/housekeeping/requests', refId: r.id,
-    title: `Cleaning done: ${r.unitCode || ''}`.trim(), message: `${me.name || 'The housekeeper'} finished the cleaning at ${r.propertyName || 'the property'} (${shortDay(r.date)}, ${r.slotLabel || ''}).${cashPhoto ? ' Cash collected (photo uploaded).' : ''}` }));
+    title: `Cleaning done: ${r.unitCode || ''}`.trim(), message: `${me.name || 'The housekeeper'} finished the cleaning at ${r.propertyName || 'the property'} (${shortDay(r.date)}, ${r.slotLabel || ''}).${cashPhoto ? ' Cash collected (photo uploaded).' : ''}${reportLabels(report) ? ' Reported: ' + reportLabels(report) + '.' : ''}` }));
 }
 
 // ---------- Sessions per property (hkCapacity) ----------

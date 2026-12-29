@@ -242,6 +242,12 @@
               <span class="help" v-show="!raise.tags.length">No roles tagged</span>
             </div>
             <OptionPicker class="add-role" v-show="raise.tags.length < TAGS.length" v-model="addPickR" :options="addOptionsR()" label="Add a role" @change="addTagR($event)" /></div>
+          <!-- 29 Dec 2026 (Khairul): hide from the owner while raising (On-site only; owners never see Office tickets) -->
+          <button type="button" class="ow-raise" v-if="raise.type === 'customer'" role="switch" :aria-checked="String(!raise.hideFromOwner)" @click="raise.hideFromOwner = !raise.hideFromOwner">
+            <span><b>{{ raise.hideFromOwner ? 'Hidden from owner' : 'Show to owner' }}</b>
+              <small>{{ raise.hideFromOwner ? 'Not on the Owner Portal, and no emails to the owner. Maintenance is still told.' : 'The owner sees this ticket on the Owner Portal and gets emails about it.' }}</small></span>
+            <span class="ow-track" :class="{ on: !raise.hideFromOwner }" aria-hidden="true"><i></i></span>
+          </button>
           <!-- 18 Nov: "Add Drive link" (name + pasted link) removed from the raise form at Khairul's ask; files are uploaded instead -->
           <div class="field" style="margin-bottom:6px"><label>Files</label>
             <div class="link-add" style="margin-top:0">
@@ -853,7 +859,7 @@ export default {
     raisedDay(t) { return t?.reportDate || (t?.raisedAt || '').slice(0, 10); },
     isLate(t) { return !!t?.deadline && !['done', 'deleted'].includes(t.status) && t.deadline < myDay(); },
     openRaise() {
-      this.raise = { rid: (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2)).replace(/-/g, '').slice(0, 20), type: this.typeTab === 'inhouse' ? 'inhouse' : 'customer', title: '', property: '', unit: '', body: '', tags: startTags(this.typeTab === 'inhouse' ? 'inhouse' : 'customer'), links: [], error: '',
+      this.raise = { rid: (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2)).replace(/-/g, '').slice(0, 20), type: this.typeTab === 'inhouse' ? 'inhouse' : 'customer', title: '', property: '', unit: '', body: '', hideFromOwner: false, tags: startTags(this.typeTab === 'inhouse' ? 'inhouse' : 'customer'), links: [], error: '',
         area: '', areaOther: '', people: [], reportDate: myDay(), deadline: '' };
       this.staffFor = [];
       this.$nextTick(() => this.$refs.rTitle?.focus());
@@ -920,6 +926,7 @@ export default {
             property: propertyName, propertyId, ...(state ? { state } : {}), tags, status: 'open', reportDate: r.reportDate, deadline: r.deadline,
             raisedBy: myLabel, raisedRole: myRole, raisedByUid: me.user.uid, driveRid: r.rid, links: r.links, linkCount: r.links.length, replyCount: 0, lastBy: myLabel,
             ...(r.type === 'customer' ? { area, assigneeUids: assignees.map(p => p.uid), assignees } : {}),
+            ...(r.type === 'customer' && r.hideFromOwner ? { hideFromOwner: true } : {}),
             ...(folder?.folderId ? { driveFolderId: folder.folderId, driveFolderUrl: folder.folderLink } : {}),
             audit: [h], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
           audit(tx, me, { action: 'issue.create', entity: `issues/${id}`, propertyId, changes: [{ field: 'tags', old: null, new: tags.join(', ') }] });
@@ -1698,8 +1705,13 @@ export default {
 .tk-menu-item:hover:not(:disabled) { color: var(--accent); }
 .tk-menu-item.danger { color: var(--danger, #c0392b); border-bottom: 0; }
 .tk-menu-item:disabled { opacity: .55; cursor: default; }
-.tk-menu-item .ow-track.on { background: var(--accent); }
-.tk-menu-item .ow-track.on i { transform: translateX(1.125rem); }
+.tk-menu-item .ow-track.on, .ow-raise .ow-track.on { background: var(--accent); }
+.tk-menu-item .ow-track.on i, .ow-raise .ow-track.on i { transform: translateX(1.125rem); }
+/* 29 Dec 2026: the Show to owner switch on the new ticket form */
+.ow-raise { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 0.875rem; margin: 0.5rem 0 1rem; padding: 0.8125rem 0.875rem; border: 1px solid var(--border);
+  border-radius: 0.75rem; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ow-raise b { display: block; font-size: 0.875rem; font-weight: 600; }
+.ow-raise small { display: block; margin-top: 0.1875rem; font-size: 0.8125rem; color: var(--muted); line-height: 1.4; }
 /* Phones: this page's popups are bottom sheets (app.css makes popups full-screen pages) */
 @media (max-width: 600px) {
   .modal-back { align-items: flex-end; }

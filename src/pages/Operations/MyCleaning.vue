@@ -8,7 +8,10 @@
         <h1>My Cleaning Tasks</h1>
         <div class="sub">Where you are on duty, the cleanings assigned to you, and your points.</div>
       </div>
+      <button type="button" class="btn btn-primary myc-scan" @click="scanning = true">Scan unit QR</button>
     </div>
+    <div class="notice warn" v-show="scanMsg">{{ scanMsg }}</div>
+    <QrScanner v-if="scanning" @found="onScanned" @close="scanning = false" />
     <div class="notice error" v-show="error">{{ error }}</div>
 
     <!-- 2 Dec 2026 (redesign): numbers at the very top, then assigned cleanings, then Done recently (left) and the week (right) -->
@@ -42,7 +45,7 @@
           <div class="myc-notes" v-if="r.notes">{{ r.notes }}</div>
         </div>
         <div class="myc-act">
-          <button type="button" class="btn btn-primary" @click="doneFor = { r, note: '', error: '', photos: 0, photoLink: '' }">Mark done</button>
+          <button type="button" class="btn btn-primary" @click="openDone(r)">Mark done</button>
         </div>
       </article>
     </section>
@@ -81,30 +84,37 @@
       </section>
     </div>
 
-    <div class="modal-back" v-show="doneFor" @click.self="doneFor = null" v-esc="() => { doneFor = null }">
+    <div class="modal-back" v-show="doneFor" @click.self="closeDone()" v-esc="() => { closeDone() }">
       <form class="modal dn" v-if="doneFor" role="dialog" aria-modal="true" aria-labelledby="hkDoneTitle" @submit.prevent="markIt()">
         <!-- 2 Dec 2026 (redesign): the cleaning on top, then optional photos and note, the cash payment last (required) -->
         <div class="dn-head">
           <div>
             <h2 id="hkDoneTitle">Mark as done</h2>
             <div class="dn-sub"><b>{{ doneFor.r.unitCode }}</b> · {{ doneFor.r.propertyName }}</div>
-            <div class="dn-sub myc-soft">{{ dayLabel(doneFor.r.date) + ', ' + doneFor.r.slotLabel + ' · ' + doneFor.r.typeLabel }}</div>
+            <div class="dn-sub myc-soft">{{ dayLabel(doneFor.r.date) + ', ' + doneFor.r.slotLabel + ' · ' + doneFor.r.typeLabel + (doneFor.scanned ? ' · opened by scan' : '') }}</div>
           </div>
           <span class="pill green">{{ '+' + (doneFor.r.points || 0) + ' points' }}</span>
         </div>
         <div class="notice error" v-show="doneFor.error">{{ doneFor.error }}</div>
 
-        <!-- Optional photos of the unit after cleaning, for every cleaning (QR, cash or none). Drive: Cleaning Photos.
-             Operations see them in the request's popup. -->
+        <!-- 29 Dec 2026: the room checklist (Housekeeping settings > Checklist) -->
         <section class="dn-sec">
-          <div class="dn-h"><h3>Photos of the unit</h3><span class="dn-tag">Optional</span></div>
-          <p class="dn-help">Photos of the cleaned rooms, or anything Operations should see.</p>
-          <DriveFiles kind="cleaning-photos" :record-id="doneFor.r.id" :label="`${doneFor.r.unitCode} ${doneFor.r.date}`" />
+          <div class="dn-h"><h3>Room checklist</h3><span class="dn-tag req" :class="{ ok: !!filled.report }">Required</span></div>
+          <p class="dn-help" v-if="!cfg">Loading the checklist…</p>
+          <HkReportForm v-else :rows="cfg.checklist" :answer="doneFor.answer" />
+        </section>
+
+        <!-- Photos of the unit, for every cleaning (QR, cash or none). Drive: Cleaning Photos. Operations see them in the
+             request's popup. Required when a ticked row asks for a photo (29 Dec 2026). -->
+        <section class="dn-sec">
+          <div class="dn-h"><h3>Photos of the unit</h3><span class="dn-tag" :class="{ req: photoRequired, ok: photoRequired && doneFor.unitPhotos }">{{ photoRequired ? (doneFor.unitPhotos ? 'Added' : 'Required') : 'Optional' }}</span></div>
+          <p class="dn-help">Photos of the cleaned rooms, any damage, or something needed.</p>
+          <DriveFiles camera kind="cleaning-photos" :record-id="doneFor.r.id" :label="`${doneFor.r.unitCode} ${doneFor.r.date}`" @loaded="n => { if (doneFor) doneFor.unitPhotos = n; }" />
         </section>
 
         <section class="dn-sec">
           <div class="dn-h"><h3><label for="hkDoneNote">Note</label></h3><span class="dn-tag">Optional</span></div>
-          <input class="input" id="hkDoneNote" v-model="doneFor.note" maxlength="300" placeholder="e.g. Tenant not home, left key with guard">
+          <input class="input" id="hkDoneNote" v-model="doneFor.note" maxlength="300" placeholder="e.g. Need new bed sheet, bulb in bathroom is out">
         </section>
 
         <!-- Cash: a photo confirming the payment is required (Drive: Cleaning Cash Payments). The cash then goes to an
@@ -118,9 +128,10 @@
         </section>
         <div class="modal-foot">
           <button type="button" class="btn" @click="doneFor = null">Cancel</button>
-          <!-- 2 Dec 2026: cash = cannot press until the cash photo is uploaded -->
-          <button class="btn btn-primary" :disabled="busy || needPhoto" :title="needPhoto ? 'Upload the cash photo first' : ''">Mark done</button>
+          <!-- Stays off until the checklist, any required photo and the cash photo are in -->
+          <button class="btn btn-primary" :disabled="busy || !!blocker">Mark done</button>
         </div>
+        <div class="dn-wait" v-if="blocker" aria-live="polite">{{ blocker }}</div>
       </form>
     </div>
   </main>
@@ -136,18 +147,23 @@ import { liveMixin } from '@/lib/use-live.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { loadHkConfig, loadRoster, markDone, pointsByPerson, myDay, addDays, dayLabel } from '@/lib/cleaning.js';
+import { emptyAnswer, reportFrom, needsPhoto } from '@/lib/hk-checklist.js';
+import { askConfirm } from '@/lib/confirm.js';
+import HkReportForm from '@/pages/Operations/housekeeping/HkReportForm.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import CheckoutList from '@/pages/Operations/housekeeping/CheckoutList.vue';
+import QrScanner from '@/pages/Operations/housekeeping/QrScanner.vue';
+import { codeFrom, getCode } from '@/lib/unit-qr.js';
 
 const me = useSession();
 const prevMonth = ym => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 
 export default {
-  components: { DriveFiles, CheckoutList },
+  components: { DriveFiles, CheckoutList, HkReportForm, QrScanner },
   mixins: [liveMixin],
   data() {
     const today = myDay();
-    return { today, dutyDay: today, days: Array.from({ length: 7 }, (_, i) => addDays(today, i)), rows: [], roster: {}, cfg: null, loading: true, busy: false, error: '', doneFor: null };
+    return { today, dutyDay: today, days: Array.from({ length: 7 }, (_, i) => addDays(today, i)), rows: [], roster: {}, cfg: null, loading: true, busy: false, error: '', doneFor: null, scanning: false, scanMsg: '' };
   },
   computed: {
     todo() { return this.rows.filter(r => r.status === 'assigned').sort((a, b) => a.date.localeCompare(b.date) || (a.slotLabel || '').localeCompare(b.slotLabel || '')); },
@@ -156,7 +172,23 @@ export default {
     monthPoints() { return pointsByPerson(this.rows, this.today.slice(0, 7))[me.user?.uid] || { jobs: 0, points: 0 }; },
     // Cash cleaning: Mark done stays off until a photo of the cash is uploaded
     needPhoto() { const f = this.doneFor; return !!f && f.r.payMethod === 'cash' && (!f.photos || !f.photoLink); },
+    filled() { const f = this.doneFor; return f && this.cfg ? reportFrom(this.cfg.checklist, f.answer) : {}; },
+    photoRequired() { const f = this.doneFor; return !!f && !!this.cfg && needsPhoto(this.cfg.checklist, f.answer); },
+    // What is still missing before Mark done, as text ('' = ready)
+    blocker() {
+      const f = this.doneFor;
+      if (!f) return '';
+      if (!this.cfg) return 'Loading the checklist…';
+      if (this.filled.error) return this.filled.error;
+      if (this.photoRequired && !f.unitPhotos) return 'Take a photo of the unit first';
+      return this.needPhoto ? 'Upload the cash photo first' : '';
+    },
     lastPoints() { return pointsByPerson(this.rows, prevMonth(this.today.slice(0, 7)))[me.user?.uid] || { jobs: 0, points: 0 }; }
+  },
+  watch: {
+    // From a sticker scanned with the phone's camera (router.js /u/<code>): waits for the list, then opens it
+    '$route.query.scan': { immediate: true, handler() { this.openFromLink(); } },
+    loading() { this.openFromLink(); }
   },
   async created() {
     this.live('mine', query(collection(db, 'cleaningRequests'), where('assignedUid', '==', me.user.uid), limit(300)), rows => { this.rows = rows; this.loading = false; },
@@ -173,12 +205,50 @@ export default {
     money(a) { return Number.isFinite(a) ? 'RM ' + a.toFixed(2) : 'the amount'; },
     dutyOn(d) { return (this.roster[d] || []).filter(e => e.uid === me.user?.uid); },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg?.slots.find(x => x.id === s)?.label || s; },
+    openFromLink() {
+      const code = this.$route.query.scan;
+      if (!code || this.loading) return;
+      this.$router.replace({ path: this.$route.path });
+      this.openScanned(String(code));
+    },
+    onScanned(text) {
+      this.scanning = false;
+      this.openScanned(codeFrom(text));
+    },
+    // The scanned unit's cleaning that is due: the oldest one dated today or earlier
+    async openScanned(code) {
+      this.scanMsg = '';
+      if (this.doneFor) return;
+      if (!/^[A-Za-z0-9]{12}$/.test(code)) { this.scanMsg = 'That is not a unit QR code.'; return; }
+      try {
+        const u = await getCode(code);
+        if (!u) { this.scanMsg = 'That unit QR code was not found.'; return; }
+        if (u.disabled) { this.scanMsg = `The old QR code for ${u.unitCode} is no longer in use.`; return; }
+        const job = this.todo.find(r => r.date <= this.today && (r.unitId ? r.unitId === u.unitId : r.propertyId === u.propertyId && r.unitCode === u.unitCode));
+        if (!job) { this.scanMsg = `No cleaning for ${u.unitCode} today is assigned to you.`; return; }
+        this.openDone(job, true);
+      } catch (e) { this.scanMsg = friendlyError(e, 'read that code'); }
+    },
+    openDone(r, scanned = false) {
+      this.doneFor = { r, scanned, note: '', error: '', photos: 0, photoLink: '', unitPhotos: 0, answer: emptyAnswer() };
+      // the checklist as it is now, in case it was changed since the page opened
+      loadHkConfig().then(c => { this.cfg = c; }).catch(() => {});
+    },
+    // A tap outside or Esc with ticks made asks first
+    async closeDone() {
+      const f = this.doneFor;
+      if (!f || this.busy) return;
+      const touched = f.answer.allGood || Object.values(f.answer.rows).some(x => x.on);
+      if (touched && !(await askConfirm({ title: 'Discard your checklist?', message: 'What you ticked will be lost.', confirmText: 'Discard', danger: true }))) return;
+      this.doneFor = null;
+    },
     async markIt() {
       const f = this.doneFor; f.error = '';
+      if (this.blocker) { f.error = this.blocker; return; }
       const cash = f.r.payMethod === 'cash';
       if (cash && (!f.photos || !f.photoLink)) { f.error = 'Upload a photo of the cash payment first.'; return; }
       this.busy = true;
-      try { await markDone(f.r, f.note, me, cash ? f.photoLink : ''); toast(`Done. +${f.r.points || 0} points`); this.doneFor = null; }
+      try { await markDone(f.r, f.note, me, cash ? f.photoLink : '', this.filled.report); toast(`Done. +${f.r.points || 0} points`); this.doneFor = null; }
       catch (e) { f.error = e.message && !e.code ? e.message : friendlyError(e, 'mark it done'); }
       this.busy = false;
     }
@@ -259,6 +329,7 @@ export default {
 .dn-tag.req { background: var(--accent-soft); color: var(--accent); }
 .dn-tag.req.ok { background: var(--green-soft); color: var(--green); }
 .dn-help { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+.dn-wait { margin-top: 8px; font-size: 12px; text-align: right; color: var(--amber); }
 .dn-cash { margin-top: 6px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff); }
 .dn-amt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 2px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--head, #f6f7f9); font-size: 13px; color: var(--text-2); }
 .dn-amt b { font-size: 20px; color: var(--text); }
@@ -270,6 +341,7 @@ export default {
   .myc-week { position: static; order: -1; }
 }
 @media (max-width: 600px) {
+  .myc-scan { width: 100%; padding-block: 13px; }
   .kpis.k3 > .kpi:nth-child(3) { grid-column: 1 / -1; }
   .myc-task { grid-template-columns: 56px minmax(0, 1fr); padding: 14px; gap: 12px; }
   .myc-date { height: 56px; }

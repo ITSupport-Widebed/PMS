@@ -19,7 +19,8 @@ export const alerts = reactive({
   supported,
   permission: supported ? Notification.permission : 'denied',   // default / granted / denied
   on: supported && (pushOn() || readPref()) && Notification.permission === 'granted',
-  mode: pushOn() ? 'push' : 'page'      // which kind is on
+  mode: pushOn() ? 'push' : 'page',     // which kind is on
+  ask: false                            // the Notifications page button: show the popup now (components/PushPrompt.vue)
 });
 
 function save(v) { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch (_) {} }

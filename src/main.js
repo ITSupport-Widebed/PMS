@@ -36,3 +36,12 @@ startBusyButtons();
 startDialogs();   // every popup: aria-modal, focus moves in, Tab stays inside, focus returns to the opener (4 Dec 2026)
 startRouteProgress(router);
 createApp(App).mixin(pagePopups).mixin(draftsMixin).use(createPinia()).use(router).component('Paged', Paged).component('Capped', Capped).component('SkeletonRows', SkeletonRows).component('ProgressRing', ProgressRing).component('ViewChevron', ViewChevron).component('Icon', Icon).directive('esc', esc).directive('click-outside', clickOutside).mount('#app');
+
+// The splash screen (index.html): off once the first page is ready, after at least a second so it doesn't just flicker.
+// The 8 second limit is for a phone that is offline and never gets an answer.
+const splash = document.getElementById('splash');
+if (splash) {
+  const off = () => { splash.classList.add('gone'); setTimeout(() => splash.remove(), 300); };
+  router.isReady().finally(() => setTimeout(off, Math.max(0, 1000 - performance.now())));
+  setTimeout(off, 8000);
+}

@@ -1,6 +1,7 @@
 <template>
   <RouterView v-if="$route.meta.public" />
-  <AppShell v-else />
+  <!-- Nothing until the address is known: before that every page looked private and the sidebar flashed on /apply -->
+  <AppShell v-else-if="$route.matched.length" />
   <ConfirmDialog />
 </template>
 

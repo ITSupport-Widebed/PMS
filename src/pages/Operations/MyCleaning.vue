@@ -8,7 +8,10 @@
         <h1>My Cleaning Tasks</h1>
         <div class="sub">Where you are on duty, the cleanings assigned to you, and your points.</div>
       </div>
+      <button type="button" class="btn btn-primary myc-scan" @click="scanning = true">Scan unit QR</button>
     </div>
+    <div class="notice warn" v-show="scanMsg">{{ scanMsg }}</div>
+    <QrScanner v-if="scanning" @found="onScanned" @close="scanning = false" />
     <div class="notice error" v-show="error">{{ error }}</div>
 
     <!-- 2 Dec 2026 (redesign): numbers at the very top, then assigned cleanings, then Done recently (left) and the week (right) -->
@@ -88,7 +91,7 @@
           <div>
             <h2 id="hkDoneTitle">Mark as done</h2>
             <div class="dn-sub"><b>{{ doneFor.r.unitCode }}</b> · {{ doneFor.r.propertyName }}</div>
-            <div class="dn-sub myc-soft">{{ dayLabel(doneFor.r.date) + ', ' + doneFor.r.slotLabel + ' · ' + doneFor.r.typeLabel }}</div>
+            <div class="dn-sub myc-soft">{{ dayLabel(doneFor.r.date) + ', ' + doneFor.r.slotLabel + ' · ' + doneFor.r.typeLabel + (doneFor.scanned ? ' · opened by scan' : '') }}</div>
           </div>
           <span class="pill green">{{ '+' + (doneFor.r.points || 0) + ' points' }}</span>
         </div>
@@ -149,16 +152,18 @@ import { askConfirm } from '@/lib/confirm.js';
 import HkReportForm from '@/pages/Operations/housekeeping/HkReportForm.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import CheckoutList from '@/pages/Operations/housekeeping/CheckoutList.vue';
+import QrScanner from '@/pages/Operations/housekeeping/QrScanner.vue';
+import { codeFrom, getCode } from '@/lib/unit-qr.js';
 
 const me = useSession();
 const prevMonth = ym => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 
 export default {
-  components: { DriveFiles, CheckoutList, HkReportForm },
+  components: { DriveFiles, CheckoutList, HkReportForm, QrScanner },
   mixins: [liveMixin],
   data() {
     const today = myDay();
-    return { today, dutyDay: today, days: Array.from({ length: 7 }, (_, i) => addDays(today, i)), rows: [], roster: {}, cfg: null, loading: true, busy: false, error: '', doneFor: null };
+    return { today, dutyDay: today, days: Array.from({ length: 7 }, (_, i) => addDays(today, i)), rows: [], roster: {}, cfg: null, loading: true, busy: false, error: '', doneFor: null, scanning: false, scanMsg: '' };
   },
   computed: {
     todo() { return this.rows.filter(r => r.status === 'assigned').sort((a, b) => a.date.localeCompare(b.date) || (a.slotLabel || '').localeCompare(b.slotLabel || '')); },
@@ -180,6 +185,11 @@ export default {
     },
     lastPoints() { return pointsByPerson(this.rows, prevMonth(this.today.slice(0, 7)))[me.user?.uid] || { jobs: 0, points: 0 }; }
   },
+  watch: {
+    // From a sticker scanned with the phone's camera (router.js /u/<code>): waits for the list, then opens it
+    '$route.query.scan': { immediate: true, handler() { this.openFromLink(); } },
+    loading() { this.openFromLink(); }
+  },
   async created() {
     this.live('mine', query(collection(db, 'cleaningRequests'), where('assignedUid', '==', me.user.uid), limit(300)), rows => { this.rows = rows; this.loading = false; },
       { onError: e => { this.loading = false; this.error = e.friendly || friendlyError(e, 'load your cleanings'); } });
@@ -195,8 +205,32 @@ export default {
     money(a) { return Number.isFinite(a) ? 'RM ' + a.toFixed(2) : 'the amount'; },
     dutyOn(d) { return (this.roster[d] || []).filter(e => e.uid === me.user?.uid); },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg?.slots.find(x => x.id === s)?.label || s; },
-    openDone(r) {
-      this.doneFor = { r, note: '', error: '', photos: 0, photoLink: '', unitPhotos: 0, answer: emptyAnswer() };
+    openFromLink() {
+      const code = this.$route.query.scan;
+      if (!code || this.loading) return;
+      this.$router.replace({ path: this.$route.path });
+      this.openScanned(String(code));
+    },
+    onScanned(text) {
+      this.scanning = false;
+      this.openScanned(codeFrom(text));
+    },
+    // The scanned unit's cleaning that is due: the oldest one dated today or earlier
+    async openScanned(code) {
+      this.scanMsg = '';
+      if (this.doneFor) return;
+      if (!/^[A-Za-z0-9]{12}$/.test(code)) { this.scanMsg = 'That is not a unit QR code.'; return; }
+      try {
+        const u = await getCode(code);
+        if (!u) { this.scanMsg = 'That unit QR code was not found.'; return; }
+        if (u.disabled) { this.scanMsg = `The old QR code for ${u.unitCode} is no longer in use.`; return; }
+        const job = this.todo.find(r => r.date <= this.today && (r.unitId ? r.unitId === u.unitId : r.propertyId === u.propertyId && r.unitCode === u.unitCode));
+        if (!job) { this.scanMsg = `No cleaning for ${u.unitCode} today is assigned to you.`; return; }
+        this.openDone(job, true);
+      } catch (e) { this.scanMsg = friendlyError(e, 'read that code'); }
+    },
+    openDone(r, scanned = false) {
+      this.doneFor = { r, scanned, note: '', error: '', photos: 0, photoLink: '', unitPhotos: 0, answer: emptyAnswer() };
       // the checklist as it is now, in case it was changed since the page opened
       loadHkConfig().then(c => { this.cfg = c; }).catch(() => {});
     },
@@ -307,6 +341,7 @@ export default {
   .myc-week { position: static; order: -1; }
 }
 @media (max-width: 600px) {
+  .myc-scan { width: 100%; padding-block: 13px; }
   .kpis.k3 > .kpi:nth-child(3) { grid-column: 1 / -1; }
   .myc-task { grid-template-columns: 56px minmax(0, 1fr); padding: 14px; gap: 12px; }
   .myc-date { height: 56px; }

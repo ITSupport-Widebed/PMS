@@ -1,6 +1,7 @@
 rules_version = '2';
 // Draft 1.93, 29 Dec 2026 (Khairul): config/housekeeping may hold checklist (the room checklist, at most 20 rows).
 //   cleaningRequests may hold report (the answers), set when it is marked done.
+//   unitQr/{code} (unit QR stickers): created and disabled with the unitQr tick; any staff may read one code.
 // Draft 1.92, 28 Dec 2026 (Khairul): config/championBoard (who is left off the Monthly Champion ranking): HR and Directors.
 //   config/attendance also allows the four champ* scoring fields, so HR can save Office settings again.
 // Draft 1.91, 28 Dec 2026 (Khairul): applicationSettings/offerEmail (the offer email's header, subject and message): HR and
@@ -1239,6 +1240,17 @@ service cloud.firestore {
         && nd().offset is int && nd().offset >= -50 && nd().offset <= 50
         && nd().days is map && nd().days.size() <= 120
         && hkBy(nd());
+    }
+
+    // Draft 1.93: unit QR codes (lib/unit-qr.js). Never deleted; the only change is disabling one.
+    match /unitQr/{code} {
+      allow get: if anyStaff();
+      allow list: if can('unitQr.view') && hkProp(od().propertyId);
+      allow create: if can('unitQr.view') && hkProp(nd().propertyId) && unitIn(nd().propertyId) && code.matches('^[A-Za-z0-9]{12}$')
+        && newKeysOnly(['propertyId', 'unitId', 'unitCode', 'disabled', 'createdBy', 'createdByName', 'createdAt'])
+        && nd().disabled == false && sMax(nd().unitCode, 60) && nd().createdBy == me() && sMax(nd().createdByName, 120);
+      allow update: if can('unitQr.view') && hkProp(od().propertyId) && changed().hasOnly(['disabled', 'disabledByName', 'disabledAt'])
+        && nd().disabled == true && sMax(nd().disabledByName, 120);
     }
 
     // Draft 1.55: check-in guides (lib/checkin.js). The tenant portal server reads them.

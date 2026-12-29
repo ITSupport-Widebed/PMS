@@ -30,6 +30,9 @@ export const PAGES = [
   { key: 'ownerDelete',       label: 'Delete owner', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Owners' },
   { key: 'portfolio',        label: 'Properties and units',          group: 'Portfolio', to: ['/Portfolio/properties'] },
   { key: 'placeDelete',       label: 'Delete unit or property', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Properties and units' },
+  // 29 Dec 2026 (Khairul): the QR codes tab on a property: create, re-create and disable a unit's code. No role has it to
+  // start; Directors always. KEEP IN STEP WITH unitQr/{code} in firestore.rules (Draft 1.93).
+  { key: 'unitQr',            label: 'Unit QR codes', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Properties and units' },
   { key: 'feesRates',        label: 'Fees & Rates',                  group: 'Portfolio', to: ['/Portfolio/fees-rates'] },
   { key: 'bookings',         label: 'Bookings',                      group: 'Portfolio',   to: ['/Portfolio/bookings'] },
   { key: 'offlinePayments',  label: 'Offline Payments',              group: 'Portfolio',   to: ['/Finance/offline-payments'] },
@@ -139,6 +142,7 @@ export const ROW_HELP = {
   ownerPayouts: 'The owner\'s units, carried forward and payout history.',
   portfolio: 'Base: see properties and units. Full: change them.',
   feesRates: 'Base: see fees and rates. Full: change them.',
+  unitQr: 'The QR codes tab on a property: create, re-create and disable. Needs Properties and units. Housekeepers scan without it.',
   placeDelete: 'Needs Properties Full, and an Accounting page for the history check.',
   ownerDelete: 'Needs Owners Full, Credentials, and an Accounting page for the history check.',
   termUndo: 'Restore the original check-out. Needs Bookings Full.',
@@ -189,7 +193,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
   'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection', 'mailDesign', 'housekeeping', 'aircon', 'roles', 'brandLogos',
   'finalApproval', 'kpiManage', 'cohQuestions', 'feesRates', 'placeDelete', 'ownerDelete', 'termUndo', 'rentalForm', 'stateFolders', 'branchDelete', 'leadDelete', 'leadAssign',
-  'agentDelete', 'airconDelete', 'statementRecall', 'payUndo', 'claimApprove', 'newBooking', 'staffAccounts', 'auditLog'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'agentDelete', 'airconDelete', 'unitQr', 'statementRecall', 'payUndo', 'claimApprove', 'newBooking', 'staffAccounts', 'auditLog'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {

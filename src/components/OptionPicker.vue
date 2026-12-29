@@ -20,7 +20,8 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="m9 15 2 2 4-4" /></svg></span>
             <span v-else :title="c" :class="columnClasses[j]">{{ c }}</span>
           </template></span>
-          <span v-else>{{ o.label }}</span>
+          <!-- 29 Dec 2026: an option may carry sub: a small second line under its label -->
+          <span v-else>{{ o.label }}<small class="op-sub" v-if="o.sub">{{ o.sub }}</small></span>
           <!-- 23 Nov 2026 (Khairul): in column lists the tick space is always kept, so the picked row lines up with the others -->
           <svg v-if="isOn(o.value) || (columns && o.cols)" :class="{ 'op-tick-off': !isOn(o.value) }" viewBox="0 0 24 24" width="16" height="16" class="op-tick" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
         </li>
@@ -184,6 +185,7 @@ export default {
 .op-item.dim { color: var(--muted); opacity: .6; }   /* 23 Nov 2026: shown but greyed (a cancelled booking), still pickable */
 .op-item.hot { background: var(--accent-soft); color: var(--accent); }
 .op-item.on { color: var(--accent); font-weight: 700; }
+.op-sub { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--muted); }
 .op-tick { flex: none; }
 .op-tick-off { visibility: hidden; }
 .op-tick-sp { flex: none; width: 16px; margin-left: 16px; }

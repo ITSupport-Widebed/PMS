@@ -3,9 +3,10 @@
 // a record in two of them appears once. Returns stop().
 // refOf(id) = that record's document. A record that drops out of every query while on screen (an old one just paid or
 // checked) is then followed by itself, so it stays in the list and up to date; it goes only when deleted.
-import { listen } from '@/lib/use-live.js';
+import { listen, joinStatus } from '@/lib/use-live.js';
 
-export function watchMerged(targets, onRows, onError, refOf) {
+export function watchMerged(targets, onRows, onError, refOf, onStatus) {
+  const track = joinStatus(targets.length, onStatus);
   const parts = targets.map(() => null), followed = new Map();   // id -> { row, stop }
   let shown = new Map();
   const emit = () => {
@@ -22,6 +23,6 @@ export function watchMerged(targets, onRows, onError, refOf) {
     const gone = () => { f.row = null; shown.delete(id); emit(); };
     f.stop = listen(refOf(id), r => { if (!r) return gone(); f.row = r; emit(); }, { onError: gone });
   };
-  const stops = targets.map(([target, opts = {}], i) => listen(target, rows => { parts[i] = rows; emit(); }, { ...opts, onError }));
+  const stops = targets.map(([target, opts = {}], i) => listen(target, rows => { parts[i] = rows; emit(); }, { ...opts, onError, onStatus: track(i) }));
   return () => { stops.forEach(stop => stop()); followed.forEach(f => f.stop?.()); };
 }

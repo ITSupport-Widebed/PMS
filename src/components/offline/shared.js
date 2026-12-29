@@ -39,7 +39,7 @@ export default {
     monthOptions(list, notes = {}) {
       if (!(list || []).length) return [{ value: '', label: 'Every month is paid' }];
       const name = m => this.$data.f?.monthLabels?.[m] && list === this.$data.f.bookingMonths ? this.$data.f.monthLabels[m] : this.monthLabel(m);   // 24 Nov 2026: lease months
-      return [{ value: '', label: 'Choose month' }, ...list.map(m => ({ value: m, label: notes[m] ? `${name(m)} (${notes[m]})` : name(m) }))];
+      return [{ value: '', label: 'Choose month' }, ...list.map(m => ({ value: m, label: name(m), sub: notes[m]?.list, note: notes[m] }))];   // 29 Dec 2026: what is paid is its own line
     },
     // Pickers offer the three statuses people choose; Edited only shows when the payment already has it
     // 7 Dec 2026: Rejected is offered on any payment not yet Checked (a Checked one may already be linked to bills; set it to Pending first)

@@ -231,9 +231,9 @@ import DriveFiles from '@/components/DriveFiles.vue';
 import { loadProperties, loadUnits, audit, friendlyError } from '@/lib/finance-data.js';
 import { monthName } from '@/lib/format.js';
 import ComboInput from '@/components/ComboInput.vue';
-import { payCounts, rentalParts } from '@/lib/booking-pay.js';
+import { openMonths } from '@/lib/month-pay.js';
 import PaymentLines from '@/components/PaymentLines.vue';
-import { leaseMonths, leaseSlot, leaseSpan, leaseKey } from '@/lib/booking-invoice.js';   // 24 Nov 2026: lease months
+import { leaseMonths, leaseSpan, leaseKey, allMonthCharges } from '@/lib/booking-invoice.js';   // 24 Nov 2026: lease months
 import { guestNames } from '@/lib/booking-search.js';
 import { spread, KINDS, linesText } from '@/lib/utility-bills.js';
 import { r2, money, loadBills, blankUtil, utilAlloc, utilPool, addLines, addTotal, linesProblem, newBill, linkBills, purposeText, datesText, oldestFirst, newPayLine } from '@/lib/utility-bills.js';
@@ -577,8 +577,8 @@ export default {
       this.busy = false;
     },
     unlinkBooking() { Object.assign(this.f, { bookingId: '', bookingNo: '', bookingMonths: [], monthNotes: {}, monthLabels: {}, u: this.keepUtil(this.f.u) }); },
-    // 19 Nov 2026: months already paid (Checked payments cover the rent) are left out of For month; part-paid and
-    // Pending ones stay, with a note. Short term: the whole rental is due in the check-in month.
+    // 19 Nov 2026: months already paid are left out of For month; part-paid and Pending ones stay, with a note.
+    // 29 Dec 2026: paid means the month's rent and charges, as on the booking's Payments tab (lib/month-pay.js).
     async dropPaidMonths(b) {
       let rows = [];
       try {
@@ -587,22 +587,10 @@ export default {
         rows = (await getDocs(q)).docs.map(d => d.data());
       } catch { return; }   // can't read them: every month stays
       const f = this.f; if (f.bookingId !== b.id) return;   // picked another booking meanwhile
-      const months = f.bookingMonths, first = months[0];
-      const due = Number(b.longTerm ? b.monthlyRent : b.rental) || 0;
-      // 24 Nov 2026: a lease's payments count in the lease month their For month falls in (leaseSlot)
-      const lease = b.longTerm ? leaseMonths(b, Number(b.monthlyRent) || 0) : [];
-      // 23 Nov 2026: Rental part only; 24 Nov 2026: each Rental line in its own month (lease month by leaseSlot)
-      const inMonthL = (m2, m) => (lease.length ? leaseSlot(lease, m2) === leaseSlot(lease, m) : m2 === m);   // 1 Dec 2026: by lease month, not calendar month
-      const sum = (m, ok) => rows.filter(ok).reduce((a, x) => a + rentalParts(x).filter(p => (b.longTerm ? inMonthL(p.m, m) : m === first)).reduce((s, p) => s + p.amount, 0), 0);
-      const notes = {};
-      f.bookingMonths = months.filter(m => {
-        if (!b.longTerm && m !== first) return sum(first, payCounts) < due - 0.005 || due <= 0;   // short term paid in full: no month left
-        const paid = sum(m, payCounts), waiting = sum(m, x => x.status === 'Pending' || x.status === 'Edited');
-        if (due > 0 && paid >= due - 0.005) return false;
-        notes[m] = [paid > 0 ? `RM ${paid.toFixed(2)} of ${due.toFixed(2)} paid` : '', waiting > 0 ? `RM ${waiting.toFixed(2)} pending` : ''].filter(Boolean).join(', ');
-        return true;
-      });
-      f.monthNotes = notes;
+      const open = openMonths({ long: !!b.longTerm, arrival: b.arrival, departure: b.departure, earlyTermination: b.earlyTermination,
+        extraNight: !!b.extraNight, rent: Number(b.monthlyRent) || 0, rental: Number(b.rental) || 0, monthCharges: allMonthCharges(b) }, rows);
+      f.bookingMonths = f.bookingMonths.filter(m => open.keys.includes(m));
+      f.monthNotes = open.notes;
       f.lines.forEach(x => { if (x.forMonth && !f.bookingMonths.includes(x.forMonth)) x.forMonth = ''; });
     },
     changeProperty() { if (this.f.bookingId) this.unlinkBooking(); this.loadUnitList(); },   // another property: no longer that booking

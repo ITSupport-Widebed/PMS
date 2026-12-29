@@ -61,7 +61,7 @@
           <div class="bp-progress" v-if="photoPct !== null" :style="{ width: Math.round(photoPct * 100) + '%' }"></div>
         </div>
         <div class="bp-side">
-          <p class="help">Owners see this photo on My units and on each unit's page in the owner portal. Use a clear photo of the building from outside, taken in daylight. It is made smaller before it is uploaded.</p>
+          <p class="help">Owners see this photo on My units and on each unit's page in the owner portal. Guests see it on top of the page behind the unit's QR code. Use a clear photo of the building from outside, taken in daylight. It is made smaller before it is uploaded.</p>
           <div class="uf-row" v-if="!acc.viewOnly">
             <label class="btn btn-primary bp-pick" :class="{ off: photoBusy }">
               {{ photoBusy ? (photoPct !== null ? `Uploading ${Math.round(photoPct * 100)}%` : 'Working…') : property.photoFileId ? 'Replace photo' : 'Upload photo' }}
@@ -84,6 +84,7 @@ import { mixText, typeText, monthOnly, isFixedTerms } from '@/lib/portfolio-data
 import { propertyFolder, folderIdOf, checkFolder, uploadFile, fileBlob, removeFile } from '@/lib/drive.js';
 import { setPropertyPhoto, forgetProperties } from '@/lib/portfolio-data.js';
 import { shrinkImage } from '@/lib/image-shrink.js';
+import { guestCall } from '@/lib/guest-qr.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { loadDriveUnits, saveDriveUnits, canSetUpStates } from '@/lib/drive-states.js';
@@ -155,6 +156,7 @@ export default {
         if (!fileId) throw new Error('Drive did not return the photo. Please try again.');
         this.photoPct = null;
         await setPropertyPhoto(useSession(), this.property.id, fileId, old);
+        guestCall('photo', { propertyId: this.property.id }).catch(() => {});   // the guest page's copy; opening Guest QR also makes it
         if (old) removeFile('property-photos', old).catch(() => {});   // the old one goes to the Drive trash (restorable there)
         await forgetProperties();
         this.$emit('saved', `Building photo ${old ? 'replaced' : 'added'}. Owners see it in the owner portal.`);

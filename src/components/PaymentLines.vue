@@ -13,7 +13,8 @@
         <template v-if="ln.type === 'rental'">
           <FormField label="Amount (RM)" req type="number" min="0" step="0.01" v-model="ln.amount" placeholder="0.00" />
           <div class="field" v-if="booked"><label class="req">For month</label>
-            <OptionPicker class="fld-pick" v-model="ln.forMonth" :options="monthOpts" label="For month" /></div>
+            <OptionPicker class="fld-pick" v-model="ln.forMonth" :options="monthOpts" label="For month" />
+            <p class="pl-month" v-if="noteOf(ln)"><b v-if="noteOf(ln).part">Part paid:</b> {{ noteOf(ln).under }}</p></div>
         </template>
         <template v-else-if="ln.type === 'charges'">
           <FormField label="Amount (RM)" req type="number" min="0" step="0.01" v-model="ln.amount" placeholder="0.00" />
@@ -58,6 +59,7 @@ export default {
   },
   methods: {
     money, r2,
+    noteOf(ln) { return this.monthOpts.find(o => o.value === ln.forMonth)?.note; },   // 29 Dec 2026: what is paid on the picked month
     // Without the Offline Payments Edit tick: Utilities only. Utilities is offered on one line only.
     typeOptions(ln) {
       if (!this.canEdit) return TYPES.filter(t => t.value === 'utilities');
@@ -87,6 +89,8 @@ export default {
 .pl-off { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; background: var(--accent-soft); border-radius: 8px; color: var(--text-2); }
 .pl-off::before { content: 'i'; flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--accent); color: #fff;
   font: 700 11px/16px Georgia, serif; text-align: center; }
+.pl-month { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.pl-month b { color: var(--amber, #9a6700); font-weight: 600; }
 .pl-ro { background: var(--hover); color: var(--text); cursor: default; }
 .pl-util :deep(.up-amount) { margin-top: 12px; }
 .fld-pick { display: block; width: 100%; }

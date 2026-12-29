@@ -372,7 +372,7 @@ export default {
           const pid = this.propertyId;
           await new Promise(resolve => {
             this.liveUse('bookings', watchOfflineBookings(pid, r => { if (pid === this.propertyId) show(r); resolve(); },
-              e => { this.error = friendlyError(e, 'load the bookings'); this.bookingsLoading = false; resolve(); }));
+              e => { this.error = friendlyError(e, 'load the bookings'); this.bookingsLoading = false; resolve(); }, this.liveTrack('bookings')));
           });
         }
       } catch (e) { this.error = friendlyError(e, 'load the portfolio'); }

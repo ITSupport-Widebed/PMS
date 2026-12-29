@@ -14,7 +14,9 @@
       <div class="qr-row qr-th"><span>QR</span><span>Unit</span><span>Created</span><span>Codes that scan</span><span></span></div>
       <div class="qr-empty" v-if="!rows.length">{{ loading ? 'Loading…' : 'No units to show.' }}</div>
       <div class="qr-row" v-for="r in rows" :key="r.unit.id">
-        <svg v-if="r.current" class="qr-thumb" :viewBox="`-2 -2 ${r.shape.size + 4} ${r.shape.size + 4}`" shape-rendering="crispEdges" aria-hidden="true"><path :d="r.shape.path" /></svg>
+        <button type="button" class="qr-open" v-if="r.current" :aria-label="'View QR code for ' + r.unit.unitCode" title="View" @click="openId = r.unit.id">
+          <svg class="qr-thumb" :viewBox="`-2 -2 ${r.shape.size + 4} ${r.shape.size + 4}`" shape-rendering="crispEdges" aria-hidden="true"><path :d="r.shape.path" /></svg>
+        </button>
         <span v-else class="qr-none"></span>
         <span class="qr-unit"><b>{{ r.unit.unitCode }}</b><small>{{ ownerName(r.unit) }}</small></span>
         <span class="qr-made" v-if="r.current">{{ day(r.current.createdAt) }}<small>by {{ r.current.createdByName }}</small></span>
@@ -61,6 +63,7 @@
         </div>
       </div>
     </Teleport>
+    <QrPrintDialog v-if="printing" :items="printing.items" :property="property.name || ''" :busy="making" @close="printing = null" @create="pdf" />
     <FileViewer ref="viewer" />
   </div>
 </template>
@@ -68,7 +71,9 @@
 <script>
 // Portfolio > Properties > QR codes (29 Dec 2026, Khairul). Data and drawing: lib/unit-qr.js.
 import FileViewer from '@/components/FileViewer.vue';
+import QrPrintDialog from './QrPrintDialog.vue';
 import { useSession } from '@/stores/session.js';
+import { ownerLabel } from '@/lib/portfolio-data.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
@@ -78,9 +83,9 @@ const me = useSession();
 const byCode = (a, b) => String(a.unitCode).localeCompare(String(b.unitCode), undefined, { numeric: true });
 
 export default {
-  components: { FileViewer },
+  components: { FileViewer, QrPrintDialog },
   props: { property: { type: Object, required: true }, units: { type: Array, default: () => [] }, owners: { type: Array, default: () => [] } },
-  data() { return { codes: [], q: '', openId: '', loading: true, ready: false, busy: false, progress: '', error: '' }; },
+  data() { return { codes: [], q: '', openId: '', loading: true, ready: false, busy: false, progress: '', error: '', printing: null, making: false }; },
   computed: {
     all() {
       return this.units.filter(u => u.propertyId === this.property.id).sort(byCode).map(unit => {
@@ -107,7 +112,7 @@ export default {
       this.loading = false;
     },
     day(t) { return (t?.toDate?.() || new Date(t?.toMillis?.() ?? Date.now())).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); },
-    ownerName(u) { return this.owners.find(o => o.id === u.ownerId)?.name || ''; },
+    ownerName(u) { return ownerLabel(this.owners, u.ownerId); },
     async create(r) {
       this.busy = true;
       try { this.codes.unshift(await createCode(this.property.id, r.unit, me)); toast.ok(`QR code made for ${r.unit.unitCode}`); }
@@ -140,12 +145,19 @@ export default {
       this.busy = false;
     },
     label(r) { return { code: r.current.code, unitCode: r.unit.unitCode, propertyName: this.property.name || '' }; },
-    async pdf(items, name) {
-      try { this.$refs.viewer.openLocal(await labelsPdf(items), name); }
-      catch (e) { toast.error(friendlyError(e, 'make the PDF')); }
+    // Print asks for the size first (QrPrintDialog), then makes the PDF
+    async pdf(size) {
+      const job = this.printing;
+      this.making = true;
+      try {
+        const blob = await labelsPdf(job.items, size);
+        this.printing = null; this.openId = '';
+        this.$refs.viewer.openLocal(blob, job.name);
+      } catch (e) { toast.error(friendlyError(e, 'make the PDF')); }
+      this.making = false;
     },
-    print(r) { this.pdf([this.label(r)], `QR ${r.unit.unitCode}.pdf`); },
-    printAll() { this.pdf(this.withCode.map(r => this.label(r)), `QR codes ${this.property.name || ''}.pdf`); },
+    print(r) { this.openId = ''; this.printing = { items: [this.label(r)], name: `QR ${r.unit.unitCode}.pdf` }; },
+    printAll() { this.printing = { items: this.withCode.map(r => this.label(r)), name: `QR codes ${this.property.name || ''}.pdf` }; },
     async download(r) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(await qrPng(r.current.code, r.unit.unitCode, this.property.name || ''));
@@ -162,16 +174,18 @@ export default {
 .qr-search { max-width: 280px; }
 .qr-sp { flex: 1; }
 .qr-table { padding: 0; overflow: hidden; }
-.qr-row { display: grid; grid-template-columns: 56px minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 11px 18px; border-top: 1px solid var(--border); }
+.qr-row { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, .9fr) 250px; gap: 14px; align-items: center; padding: 11px 18px; border-top: 1px solid var(--border); }
 .qr-th { border-top: 0; background: var(--head); color: var(--muted); font-size: 13px; }
 .qr-empty { padding: 24px; text-align: center; color: var(--muted); border-top: 1px solid var(--border); }
 .qr-row small, .qr-old small { display: block; color: var(--muted); font-size: 12.5px; }
 .qr-soft { color: var(--muted); }
 /* QR codes stay black on white in every theme, so a camera can read them */
 .qr-thumb, .qr-mini, .qr-big svg { background: #fff; fill: #000; border-radius: 6px; }
-.qr-thumb { width: 56px; height: 56px; }
-.qr-none { width: 56px; height: 56px; border: 1.5px dashed var(--border); border-radius: 8px; }
-.qr-acts { display: flex; gap: 8px; justify-content: flex-end; min-width: 220px; }
+.qr-thumb { display: block; width: 96px; height: 96px; }
+.qr-open { justify-self: start; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; transition: border-color var(--fast); }
+.qr-open:hover, .qr-open:focus-visible { border-color: var(--accent); }
+.qr-none { width: 96px; height: 96px; border: 1.5px dashed var(--border); border-radius: 8px; }
+.qr-acts { display: flex; gap: 8px; justify-content: flex-end; }
 .qr-pop { max-width: 480px; }
 .qr-ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .qr-ph h2 { margin: 0; }
@@ -185,10 +199,10 @@ export default {
 .qr-ot { flex: 1; min-width: 0; }
 @media (max-width: 700px) {
   .qr-th { display: none; }
-  .qr-row { grid-template-columns: 56px minmax(0, 1fr) auto; row-gap: 8px; }
+  .qr-row { grid-template-columns: 96px minmax(0, 1fr) auto; row-gap: 8px; }
   .qr-made { grid-column: 2; grid-row: 2; font-size: 13px; }
   .qr-n { grid-column: 3; grid-row: 1; }
-  .qr-acts { grid-column: 1 / -1; min-width: 0; justify-content: flex-start; }
+  .qr-acts { grid-column: 1 / -1; justify-content: flex-start; }
   .qr-search { max-width: none; }
 }
 </style>

@@ -10,6 +10,7 @@
 import { can, navPerm, canStaffAccounts, canAuditLog } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 import { canHousekeeping, isHousekeeper, HK_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';   // 2 Dec 2026: Cleaning Requests is a Housekeeping tab
+import { canGuestPage } from './lib/guest-page.js';   // 29 Dec 2026: Guest QR
 
 const P = (label, to = null, icon = 'dot') => ({ label, to, icon });
 const G = (label, icon, items) => ({ label, icon, items });
@@ -39,7 +40,7 @@ const PERFORMANCE_ADMIN = G('Performance', 'chart', [P('My Performance', '/Perfo
 // Owners, Properties and Bookings follow the Portfolio tick; Offline Payments, Bulk Upload and Branch Management their own ticks.
 // Branch Management (23 Nov 2026, was Google Drive Folders) follows the driveFolders tick (Operations have it by default).
 const PORTFOLIO = G('Portfolio', 'layers', [P('Owners', '/Portfolio/owners', 'user'), P('Properties', '/Portfolio/properties', 'building'),
-  P('Bookings', '/Portfolio/bookings', 'calendar'), P('Fees & Rates', '/Portfolio/fees-rates', 'percent'),
+  P('Bookings', '/Portfolio/bookings', 'calendar'), { ...P('Guest QR', '/Portfolio/guest-qr', 'qr'), only: canGuestPage }, P('Fees & Rates', '/Portfolio/fees-rates', 'percent'),
   P('Offline Payments', '/Finance/offline-payments', 'creditCard'), P('Bulk Upload', '/Portfolio/bulk-upload', 'table'), P('Branch Management', '/Settings/branches', 'network')]);
 // Leads, Agreements and Renewals follow their ticks (Agreements and Renewals since 25 Nov 2026). Owner Leads (13 Nov 2026: Owner
 // Leads and Listing Flow are one page) follows the Owner Leads View tick. Agent Database (20 Nov 2026) its own tick (Marketing).

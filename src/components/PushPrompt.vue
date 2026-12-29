@@ -35,7 +35,7 @@ const snoozed = () => { try { return localStorage.getItem(KEY) === today(); } ca
 export default {
   data() { return { alerts, me: useSession(), ready: false, hidden: false, busy: false, error: '' }; },
   computed: {
-    show() { return this.ready && !this.hidden && !this.alerts.on; },
+    show() { return !this.alerts.on && (this.alerts.ask || (this.ready && !this.hidden)); },
     blocked() { return this.alerts.permission === 'denied'; }
   },
   async created() {
@@ -48,13 +48,16 @@ export default {
   unmounted() { if (this.recheck) document.removeEventListener('visibilitychange', this.recheck); },
   methods: {
     later() {
+      if (this.alerts.ask) { this.alerts.ask = false; this.hidden = true; return; }   // opened by hand: no day-long snooze
       try { localStorage.setItem(KEY, today()); } catch (_) { /* hidden until the next start */ }
       this.hidden = true;
     },
     async turnOn() {
       this.busy = true; this.error = '';
       try {
-        if (!(await turnOnAlerts(this.me.role)) && !this.blocked) this.error = 'Notifications were not allowed. Tap Turn on to try again.';
+        const on = await turnOnAlerts(this.me.role);
+        if (on) this.alerts.ask = false;
+        else if (!this.blocked) this.error = 'Notifications were not allowed. Tap Turn on to try again.';
       } catch (e) { console.warn(e); this.error = 'Notifications could not be turned on.'; }
       this.busy = false;
     }

@@ -6,6 +6,7 @@ import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, serv
 import QRCode from 'qrcode';
 import { db } from '@/lib/firebase.js';
 import { can } from '@/lib/access.js';
+import { A4, qrLayout, cellAt } from '@/lib/qr-layout.js';
 
 export const canUnitQr = me => can(me, 'unitQr.view');
 
@@ -63,31 +64,32 @@ export function qrPng(code, title, sub) {
   return new Promise(done => c.toBlob(done, 'image/png'));
 }
 
-// Sticker labels on A4, 3 across and 4 down. items = [{ code, unitCode, propertyName }]
-export async function labelsPdf(items) {
+// Sticker labels on A4, with the QR exactly w by h millimetres (lib/qr-layout.js). items = [{ code, unitCode, propertyName }]
+export async function labelsPdf(items, { w, h }) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const W = 595.28, H = 841.89, M = 24, cw = (W - M * 2) / 3, ch = (H - M * 2) / 4, side = 130;
+  const pt = v => v * 72 / 25.4;   // millimetres to PDF points
+  const l = qrLayout(w, h), H = pt(A4.h), cw = pt(l.cw), ch = pt(l.ch), qw = pt(w), qh = pt(h);
   const black = rgb(0, 0, 0), line = rgb(0.75, 0.75, 0.75);
   // Helvetica can't write every character; those print as "?"
   const safe = (f, s) => Array.from(String(s || '')).map(ch1 => { try { f.encodeText(ch1); return ch1; } catch { return '?'; } }).join('');
   let page;
   items.forEach((it, i) => {
-    if (i % 12 === 0) page = pdf.addPage([W, H]);
-    const x = M + (i % 3) * cw, top = H - M - Math.floor((i % 12) / 3) * ch;
+    if (i % l.per === 0) page = pdf.addPage([pt(A4.w), H]);
+    const at = cellAt(l, i), x = pt(at.x), top = H - pt(at.y);
     page.drawRectangle({ x, y: top - ch, width: cw, height: ch, borderColor: line, borderWidth: 0.5 });
-    const q = qrShape(it.code), s = side / q.size, left = x + (cw - side) / 2, head = top - 18;
-    for (let r = 0; r < q.size; r++) for (let c = 0; c < q.size; c++) {
-      if (q.dark(c, r)) page.drawRectangle({ x: left + c * s, y: head - (r + 1) * s, width: s + 0.05, height: s + 0.05, color: black });
+    const q = qrShape(it.code), sx = qw / q.size, sy = qh / q.size, left = x + (cw - qw) / 2, head = top - pt(l.top);
+    for (let r = 0; r < q.size; r++) for (let col = 0; col < q.size; col++) {
+      if (q.dark(col, r)) page.drawRectangle({ x: left + col * sx, y: head - (r + 1) * sy, width: sx + 0.05, height: sy + 0.05, color: black });
     }
     const write = (text, f, size, y) => {
       let t = safe(f, text);
-      while (t.length > 1 && f.widthOfTextAtSize(t, size) > cw - 12) t = t.slice(0, -1);
+      while (t.length > 1 && f.widthOfTextAtSize(t, size) > cw - 8) t = t.slice(0, -1);
       page.drawText(t, { x: x + (cw - f.widthOfTextAtSize(t, size)) / 2, y, size, font: f, color: black });
     };
-    write(it.unitCode, bold, 14, head - side - 20);
-    write(it.propertyName, font, 9, head - side - 33);
+    write(it.unitCode, bold, 13, head - qh - pt(6));
+    write(it.propertyName, font, 8, head - qh - pt(11));
   });
   return new Blob([await pdf.save()], { type: 'application/pdf' });
 }

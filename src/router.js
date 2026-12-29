@@ -65,7 +65,7 @@ const routes = [
   // Directors and Operations (lib/cleaning.js). One address per tab. Housekeepers have their own My Cleaning Tasks page.
   // 2 Dec 2026: Requests is a Housekeeping tab again (the Cleaning Requests page is gone). Old addresses redirect:
   // .../housekeeping/links (old tenant links) and /Operations/cleaning-requests[/requests|/links] -> .../housekeeping/requests.
-  page(HK_PATH + '/:tab(today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
+  page(HK_PATH + '/:tab(frontdesk|today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
   { path: HK_PATH + '/links', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
   { path: CR_PATH + '/:tab(requests|links)?', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
   page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),

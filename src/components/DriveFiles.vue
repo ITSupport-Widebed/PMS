@@ -4,6 +4,9 @@
       <span class="d-title">Files <span class="muted" v-if="!readonly">(photos, PDFs, videos) · drop files here</span></span>
       <label class="btn" v-if="!readonly" :class="{ off: busy }">{{ busy ? `Uploading ${pct}%` : '+ Upload' }}
         <input type="file" multiple hidden :disabled="busy" accept="image/*,application/pdf,video/*" @change="pick"></label>
+      <!-- 29 Dec 2026: opens the phone's camera straight away (a computer shows the file picker) -->
+      <label class="btn" v-if="camera && !readonly" :class="{ off: busy }">Take photo
+        <input type="file" hidden :disabled="busy" accept="image/*" capture="environment" @change="pick"></label>
     </div>
     <div class="d-prog" v-if="busy"><span :style="{ width: pct + '%' }"></span></div>
     <p class="help loading-line" v-if="loading">Loading files…</p>
@@ -39,7 +42,7 @@ import { askConfirm } from '@/lib/confirm.js';
 // Lists a record's Drive folder and uploads into it. The folder is created on the first upload.
 export default {
   popups: true,   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
-  props: { kind: { type: String, required: true }, recordId: { type: String, required: true }, label: { type: String, default: '' }, listOnLoad: { type: Boolean, default: true }, readonly: { type: Boolean, default: false } },
+  props: { kind: { type: String, required: true }, recordId: { type: String, required: true }, label: { type: String, default: '' }, listOnLoad: { type: Boolean, default: true }, readonly: { type: Boolean, default: false }, camera: { type: Boolean, default: false } },
   emits: ['folder', 'removed', 'loaded'],   // loaded(count, folderLink): after each listing or removal
   data() { return { drag: false, files: [], folderLink: '', loading: false, viewing: null, url: '', vLoading: false, vError: '', vPct: 0, busy: false, pct: 0, error: '' }; },
   mounted() { ensureFolders(); if (this.listOnLoad) this.load(); },
@@ -100,7 +103,8 @@ export default {
 .ico-btn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); cursor: pointer; flex: none; }
 @media (hover: hover) { .ico-btn:hover { background: var(--accent-soft); border-color: var(--accent); } }
 .d-ico { width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); display: grid; place-items: center; flex: none; }
-.d-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.d-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+.d-title { margin-right: auto; }
 .d-title { font-size: 14px; font-weight: 600; }
 .btn.off { opacity: .6; pointer-events: none; }
 .d-list { list-style: none; margin: 0 0 6px; padding: 0; }

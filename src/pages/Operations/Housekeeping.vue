@@ -32,7 +32,8 @@
     </div>
 
     <template v-if="ready">
-      <HkRoster v-if="page === 'today' || page === 'plan'" :mode="page" :cfg="cfg" :properties="props" :units="units" :housekeepers="housekeepers" :requests="requests" :cap="cap" @cap="setCap" />
+      <HkFrontDesk v-if="page === 'frontdesk'" :requests="requests" />
+      <HkRoster v-else-if="page === 'today' || page === 'plan'" :mode="page" :cfg="cfg" :properties="props" :units="units" :housekeepers="housekeepers" :requests="requests" :cap="cap" @cap="setCap" />
       <HkRequests v-else-if="page === 'requests'" :cfg="cfg" :properties="props" :units="units" :housekeepers="housekeepers" :requests="requests" :cap="cap" />
       <HkPoints v-else-if="page === 'points'" :requests="requests" :housekeepers="housekeepers" />
       <!-- 2 Dec 2026: Settings is a popup over the tab you were on (its address /settings still opens it, over Today) -->
@@ -77,7 +78,7 @@
 
 <script>
 // Operations > Housekeeping (30 Nov 2026, Khairul). Data and rules: lib/cleaning.js (rules Draft 1.36).
-// One address per tab: /Operations/housekeeping/<today|plan|requests|points|settings>.
+// One address per tab: /Operations/housekeeping/<frontdesk|today|plan|requests|points|settings>.
 // 2 Dec 2026: Requests moved back in as a tab (the separate Cleaning Requests page is gone; its address redirects here).
 // The requests are live (use-live), one listener per 30 properties (scoped()), at most 1000 each.
 // 2 Dec 2026: cap = hkCapacity per property (sessions per property), read once per visit; the tabs that change it send it back (@cap).
@@ -89,6 +90,7 @@ import { liveMixin } from '@/lib/use-live.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { loadHkConfig, loadHousekeepers, loadCapacity, HK_PATH } from '@/lib/cleaning.js';
 import HkRoster from './housekeeping/HkRoster.vue';
+import HkFrontDesk from './housekeeping/HkFrontDesk.vue';
 import HkRequests from './housekeeping/HkRequests.vue';
 import HkPoints from './housekeeping/HkPoints.vue';
 import HkSettings from './housekeeping/HkSettings.vue';
@@ -96,7 +98,7 @@ import HkSettings from './housekeeping/HkSettings.vue';
 const me = useSession();
 const VIEWS = {
   hk: { base: HK_PATH, title: 'Housekeeping', sub: 'Who is on duty where, cleaning requests, points and settings.',
-    tabs: [{ key: 'plan', label: 'Plan' }, { key: 'today', label: 'Today' }, { key: 'requests', label: 'Requests' }, { key: 'points', label: 'Points' },
+    tabs: [{ key: 'frontdesk', label: 'Front desk' }, { key: 'plan', label: 'Plan' }, { key: 'today', label: 'Today' }, { key: 'requests', label: 'Requests' }, { key: 'points', label: 'Points' },
       { key: 'settings', label: 'Settings', gear: true }] }
 };
 const viewOf = () => VIEWS.hk;
@@ -104,7 +106,7 @@ const merge = chunks => { const seen = new Set(), out = []; for (const list of c
 
 export default {
   mixins: [liveMixin],
-  components: { HkRoster, HkRequests, HkPoints, HkSettings },
+  components: { HkRoster, HkFrontDesk, HkRequests, HkPoints, HkSettings },
   data() {
     const tab = this.tabOf(this.$route);
     return { view: viewOf(this.$route), tab, lastTab: tab === 'settings' ? 'today' : tab, settingsOpen: tab === 'settings', planView: (() => { try { return localStorage.getItem('hkRosterView') === 'month' ? 'month' : 'week'; } catch { return 'week'; } })(), cfg: null, props: [], units: [], housekeepers: [], reqChunks: [], cap: {}, loading: true, ready: false, error: '' };
@@ -140,7 +142,7 @@ export default {
     this.loading = false;
   },
   methods: {
-    tabOf(route) { const tabs = viewOf(route).tabs, t = String(route.params.tab || ''); return tabs.some(x => x.key === t) ? t : tabs[0].key; },
+    tabOf(route) { const tabs = viewOf(route).tabs, t = String(route.params.tab || ''); return tabs.some(x => x.key === t) ? t : 'plan'; },   // Front desk is first in the row; Plan still opens
     closeSettings() { this.settingsOpen = false; if (this.tab === 'settings') this.$router.replace(`${this.view.base}/${this.lastTab}`); },
     setCap(pid, data) { this.cap = { ...this.cap, [pid]: data }; },
     go(key) { if (key === 'settings') { this.settingsOpen = true; return; } if (key !== this.tab) this.$router.replace(`${this.view.base}/${key}`); },

@@ -108,6 +108,7 @@
           <PhotoViewer :images="rv.pics" v-model="rv.picAt" />
           <small class="hk-soft">{{ rv.r.tenantName || 'Tenant' }} · Tenant portal</small></div>
         <div class="hk-review none" v-else-if="rv.r.status === 'done' && rv.r.source === 'portal'"><small>The tenant has not reviewed this cleaning yet.</small></div>
+        <HkReport :report="rv.r.report" />
         <div class="hk-rv-grid">
           <div class="hk-rv-item"><span>Tenant</span><b>{{ rv.r.tenantName || '—' }}</b>
             <small v-if="rv.r.phone || rv.r.bookingRef">{{ [rv.r.phone, rv.r.bookingRef ? 'Booking ' + rv.r.bookingRef : ''].filter(Boolean).join(' · ') }}</small>
@@ -149,6 +150,13 @@
         <div class="field" v-if="rv.rejecting"><label class="req" for="hkRvWhy">Reason (the tenant sees it)</label>
           <textarea class="input" id="hkRvWhy" v-model="rv.reason" maxlength="300" style="height:80px" placeholder="e.g. No housekeeper free that day, please pick another day"></textarea>
           <div class="small hk-soft" v-if="paidQr(rv.r)">The tenant already paid, so they will be asked to pick another day.</div></div>
+        <!-- 29 Dec 2026: Operations marking it done fill in the same checklist -->
+        <div class="hk-rv-check" v-if="rv.doneMode">
+          <h3 class="hk-rv-h">Room checklist</h3>
+          <HkReportForm :rows="cfg.checklist" :answer="rv.answer" />
+          <h3 class="hk-rv-h">Photos of the unit{{ photoRequired ? ' (required)' : '' }}</h3>
+          <DriveFiles camera kind="cleaning-photos" :record-id="rv.r.id" :label="`${rv.r.unitCode} ${rv.r.date}`" @loaded="n => { if (rv) rv.unitPhotos = n; }" />
+        </div>
         <div class="field" v-if="rv.doneMode"><label for="hkRvDone">Note (optional)</label>
           <input class="input" id="hkRvDone" v-model="rv.doneNote" maxlength="300" placeholder="e.g. Done by Siti, tenant not home"></div>
 
@@ -159,7 +167,8 @@
           </template>
           <template v-else-if="rv.doneMode">
             <button type="button" class="btn" @click="rv.doneMode = false">Back</button>
-            <button type="button" class="btn btn-primary" :disabled="busy" @click="done()">Mark done</button>
+            <span class="hk-soft small" v-if="blocker">{{ blocker }}</span>
+            <button type="button" class="btn btn-primary" :disabled="busy || !!blocker" @click="done()">Mark done</button>
           </template>
           <template v-else>
             <button type="button" class="btn btn-danger hk-left" v-if="rv.r.status === 'pending'" @click="rv.rejecting = true">Reject</button>
@@ -231,6 +240,9 @@ import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText } from '@/lib/cleaning.js';
+import { emptyAnswer, reportFrom, needsPhoto } from '@/lib/hk-checklist.js';
+import HkReportForm from './HkReportForm.vue';
+import HkReport from './HkReport.vue';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
@@ -247,11 +259,14 @@ const STAR_WORD = ['', 'Poor', 'Not great', 'OK', 'Good', 'Excellent'];   // KEE
 const inFilter = (r, f) => f === 'all' || (f === 'closed' ? ['rejected', 'cancelled'].includes(r.status) : r.status === f);
 
 export default {
-  components: { FormField, OptionPicker, DriveFiles, ComboInput, PhotoViewer },
+  components: { FormField, OptionPicker, DriveFiles, ComboInput, PhotoViewer, HkReportForm, HkReport },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, required: true },
     housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
   data() { return { STAR_WORD, addText, bookings: [], bkLoading: false, gNames: guestNames, gPhones: guestPhones, STATUS, OPEN, FILTERS, filter: 'all', view: savedView(), search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
   computed: {
+    filled() { return this.rv ? reportFrom(this.cfg.checklist, this.rv.answer) : {}; },
+    photoRequired() { return !!this.rv && needsPhoto(this.cfg.checklist, this.rv.answer); },
+    blocker() { return !this.rv ? '' : this.filled.error || (this.photoRequired && !this.rv.unitPhotos ? 'Take a photo of the unit first' : ''); },
     // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens
     isPhone() { return screenSize.phone; },
     shownView() { return this.isPhone ? 'cards' : this.view; },
@@ -375,7 +390,7 @@ export default {
       if (this.rv) this.rv.rosterLoading = false;
     },
     openReview(r) {
-      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '', pics: [], picAt: null, picsLoading: false, picsError: '' };
+      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', answer: emptyAnswer(), unitPhotos: 0, error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '', pics: [], picAt: null, picsLoading: false, picsError: '' };
       this.loadDay(r.date);
       this.loadPayStatus(r);
       this.loadReviewPics(r);
@@ -433,8 +448,9 @@ export default {
     },
     async done() {
       const v = this.rv; v.error = '';
+      if (this.blocker) return;
       this.busy = true;
-      try { await markDone(v.r, v.doneNote, me); toast('Marked done'); this.rv = null; }
+      try { await markDone(v.r, v.doneNote, me, '', this.filled.report); toast('Marked done'); this.rv = null; }
       catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'mark it done'); }
       this.busy = false;
     },
@@ -517,6 +533,7 @@ export default {
 .hk-soft { color: var(--text-2); }
 .hk-notes { white-space: pre-line; overflow-wrap: anywhere; max-width: 280px; }
 .hk-rv { max-width: 640px; }
+.hk-rv-check { margin-bottom: 14px; }
 /* Add a request (2 Dec 2026) */
 .hk-add { max-width: 820px; }
 .hk-add .hk-add-first { border-top: 0; padding-top: 0; margin-top: 4px; }

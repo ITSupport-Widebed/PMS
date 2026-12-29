@@ -92,6 +92,9 @@
       <button type="button" class="btn" :disabled="f.types.length >= 10" @click="f.types.push({ label: '', points: 10, price: 0 })">+ Add type</button>
     </section>
 
+    <!-- In a div, as Cleanings per session above -->
+    <div v-show="sec === 'checklist'"><HkChecklist :list="f.checklist" /></div>
+
     <section class="card hk-card" v-show="sec === 'places'">
       <div class="card-head"><h2>Attendance locations</h2></div>
       <p class="hk-soft">Which property each attendance app location is, so the duty calendar can tell if a housekeeper clocked in where they were planned.
@@ -127,19 +130,20 @@ import { saveHkConfig, propertyOfPlace, DAY_SHORT, BASE_TYPE } from '@/lib/clean
 import { loadBaseRange } from '@/lib/branch-pay.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import HkCapacity from './HkCapacity.vue';
+import HkChecklist from './HkChecklist.vue';
 
 const me = useSession();
 const copy = c => JSON.parse(JSON.stringify(c));
 // 2 Dec 2026: Time slots, Days tenants can pick and Booking window share one tab ("When tenants can book")
 const SECS = [{ key: 'when', label: 'When tenants can book' },
-  { key: 'capacity', label: 'Cleanings per session' }, { key: 'types', label: 'Types and points' }, { key: 'places', label: 'Attendance locations' }];
+  { key: 'capacity', label: 'Cleanings per session' }, { key: 'types', label: 'Types and points' }, { key: 'checklist', label: 'Checklist' }, { key: 'places', label: 'Attendance locations' }];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Which tab a save error is about, so it opens there
-const errSec = m => (/^[^:]+: The (hard|soft)/.test(m) ? 'capacity' : /slot/i.test(m) ? 'when' : /cleaning type|Points for|Price for/i.test(m) ? 'types'
+const errSec = m => (/^Checklist:/.test(m) ? 'checklist' : /^[^:]+: The (hard|soft)/.test(m) ? 'capacity' : /slot/i.test(m) ? 'when' : /cleaning type|Points for|Price for/i.test(m) ? 'types'
   : /day of the week|notice|ahead/i.test(m) ? 'when' : '');
 
 export default {
-  components: { OptionPicker, HkCapacity },
+  components: { OptionPicker, HkCapacity, HkChecklist },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
   emits: ['saved', 'cap', 'close'],
   data() { return { DAY_SHORT, BASE_TYPE, f: copy(this.cfg), places: [], placesLoading: true, busy: false, error: '', capDirty: false, SECS, sec: 'when', base: { min: 100, max: 150 }, negRow: {}, typing: { i: null, raw: '' } }; },
@@ -150,7 +154,7 @@ export default {
     secDirty() {
       const f = this.f, c = this.cfg;
       return { when: !same(f.slots, c.slots) || !same(f.days, c.days) || f.noticeDays !== c.noticeDays || f.aheadDays !== c.aheadDays || f.note !== c.note,
-        capacity: this.capDirty, types: !same(f.types, c.types), places: !same(f.placeMap, c.placeMap) };
+        capacity: this.capDirty, types: !same(f.types, c.types), checklist: !same(f.checklist, c.checklist), places: !same(f.placeMap, c.placeMap) };
     }
   },
   async created() {

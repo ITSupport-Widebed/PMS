@@ -1,7 +1,7 @@
 // Portfolio > Guest QR: lib/guest-page.js and api/guest.js against a small in-memory Firestore.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
-import { youtubeId, phoneDigits, newCode, CODE_OK, cleanPage, canGuestPage } from '../guest-page.js';
+import { cleanMedia, youtubeId, phoneDigits, newCode, CODE_OK, cleanPage, canGuestPage } from '../guest-page.js';
 import { navFor } from '../../nav.js';
 
 describe('guest-page', () => {
@@ -17,13 +17,14 @@ describe('guest-page', () => {
   });
   it('makes codes that pass their own check', () => { for (let i = 0; i < 200; i++) expect(newCode()).toMatch(CODE_OK); });
   it('drops unknown fields, languages and videos', () => {
-    const c = cleanPage({ langs: ['xx', 'zh'], info: { en: { welcome: ' Hi ', bad: 'x' }, xx: { welcome: 'x' } }, media: [{ id: '../../evil', type: 'songs' }, { id: 'aqz-KE-bpKQ', type: 'movies', title: 'A' }], codes: { u: 'x' }, rev: 9 });
-    expect(c.langs).toEqual(['en', 'zh']); expect(c.info).toEqual({ en: { welcome: 'Hi' } }); expect(c.media).toHaveLength(1);
+    const c = cleanPage({ langs: ['xx', 'zh'], info: { en: { welcome: ' Hi ', bad: 'x' }, xx: { welcome: 'x' } }, codes: { u: 'x' }, rev: 9 });
+    expect(c.langs).toEqual(['en', 'zh']); expect(c.info).toEqual({ en: { welcome: 'Hi' } }); expect(c.media).toBeUndefined();
+    expect(cleanMedia([{ id: '../../evil', type: 'songs' }, { id: 'aqz-KE-bpKQ', type: 'movies', title: 'A' }])).toHaveLength(1); expect(cleanMedia(null)).toEqual([]);
     expect(c).not.toHaveProperty('codes'); expect(c).not.toHaveProperty('rev');
   });
   it('keeps a known category for its own list, else Others', () => {
     const media = [['songs', 'party'], ['songs', 'action'], ['movies', 'action'], ['movies', undefined]].map(([type, cat], i) => ({ id: `aqz-KE-bpK${i}`, type, cat }));
-    expect(cleanPage({ media }).media.map(m => m.cat)).toEqual(['party', 'other', 'action', 'other']);
+    expect(cleanMedia(media).map(m => m.cat)).toEqual(['party', 'other', 'action', 'other']);
   });
   it('lets the check-in guide people in, never the AI Agent', () => {
     expect(canGuestPage({ role: 'operations', perms: [] })).toBe(true); expect(canGuestPage({ role: 'marketing', perms: null })).toBe(true);
@@ -97,6 +98,28 @@ describe('api/guest', () => {
     expect(docs[`guestCodes/${codes.u1}`]).toMatchObject({ unitId: 'u1', active: false }); expect(docs[`guestCodes/${next.u1}`].active).toBe(true);
     expect(docs['guestPages/p1'].info.en.welcome).toBe('Hello');
   });
+  it('deletes one code and leaves the others, and the unit can get a new one', async () => {
+    const { codes } = await call({ action: 'codes', propertyId: 'p1', unitIds: ['u1', 'u2'] }, 'ops');
+    expect((await call({ action: 'remove', propertyId: 'p2', unitIds: ['x1'] }, 'ops')).status).toBe(403);
+    expect((await call({ action: 'remove', propertyId: 'p1', unitIds: ['u1'] }, 'it')).status).toBe(403);
+    expect((await call({ action: 'remove', propertyId: 'p1', unitIds: ['u1'] }, 'ops')).codes).toEqual({ u2: codes.u2 });
+    expect(docs['guestPages/p1'].codes).toEqual({ u2: codes.u2 });
+    expect(docs[`guestCodes/${codes.u1}`]).toMatchObject({ unitId: 'u1', active: false, removedBy: 'ops' }); expect(docs[`guestCodes/${codes.u2}`].active).toBe(true);
+    expect((await call({ action: 'remove', propertyId: 'p1', unitIds: ['u1'] }, 'ops')).status).toBe(200);
+    expect((await call({ action: 'codes', propertyId: 'p1', unitIds: ['u1'] }, 'ops')).codes.u1).not.toBe(codes.u1);
+    expect((await call({ action: 'remove', propertyId: 'p1', unitIds: [] }, 'ops')).status).toBe(400);
+    expect((await call({ action: 'remove', propertyId: 'p1', unitIds: ['u1', 'u2', 'gone'] }, 'ops')).codes).toEqual({});
+    expect(docs[`guestCodes/${codes.u2}`].active).toBe(false);
+  });
+  it('keeps one song and movie list for every property', async () => {
+    const media = [{ id: 'aqz-KE-bpKQ', type: 'songs', cat: 'party', title: 'A' }];
+    expect((await call({ action: 'saveMedia', propertyId: 'p2', rev: 0, media }, 'ops')).status).toBe(403);
+    expect((await call({ action: 'saveMedia', propertyId: 'p1', rev: 0, media }, 'it')).status).toBe(403);
+    expect((await call({ action: 'saveMedia', propertyId: 'p1', rev: 0, media }, 'ops')).shared).toEqual({ media, rev: 1 });
+    expect((await call({ action: 'load', propertyId: 'p2' }, 'dir')).shared).toEqual({ media, rev: 1 });
+    expect((await call({ action: 'saveMedia', propertyId: 'p1', rev: 0, media: [] }, 'ops')).status).toBe(412);
+    expect(docs['guestShared/media'].media).toEqual(media); expect(docs['guestPages/p1']).toBeUndefined();
+  });
   it('refuses a unit of another property', async () => { expect((await call({ action: 'codes', propertyId: 'p1', unitIds: ['x1'] }, 'dir')).status).toBe(400); });
   it('does not overwrite someone else\'s save', async () => {
     expect((await call({ action: 'save', propertyId: 'p1', rev: 0, page }, 'dir')).page.rev).toBe(1);
@@ -104,7 +127,22 @@ describe('api/guest', () => {
     expect(late.status).toBe(412); expect(late.error).toContain('Dee');
   });
   it('refuses a number that is not a phone number', async () => {
-    expect((await call({ action: 'save', propertyId: 'p1', rev: 0, page: { contacts: { bus: { no: 'ask' } } } }, 'dir')).error).toContain('Shuttle bus');
+    expect((await call({ action: 'save', propertyId: 'p1', rev: 0, page: { contacts: { bus: { no: 'ask' } } } }, 'dir')).error).toContain('Transport');
+  });
+  it('copies the building photo once, again after a change, and opens without it when Drive fails', async () => {
+    const drive = await import('../../../api/drive.js'); expect(await drive.buildingPhoto('../x').catch(e => e.status)).toBe(400);
+    vi.resetModules();
+    const copy = vi.fn(async id => { if (id === 'bad') throw new Error('Drive'); return { type: 'image/webp', data: `data-${id}` }; });
+    vi.doMock('../../../api/drive.js', () => ({ buildingPhoto: copy, applicationDrive: null })); handler = (await import('../../../api/guest.js')).default; vi.doUnmock('../../../api/drive.js');
+    docs['properties/p1'] = { name: 'Cove', photoFileId: 'f1', info: { address: '1 Road, Melaka', city: 'Melaka' }, location: { lat: 2, lng: 102 } };
+    const load = async () => (await call({ action: 'load', propertyId: 'p1' }, 'ops')).place;
+    expect(await load()).toEqual({ address: '1 Road, Melaka', lat: 2, lng: 102, approx: false, hasPhoto: true, photo: 'data:image/webp;base64,data-f1' });
+    await load(); expect(copy).toHaveBeenCalledTimes(1); expect(docs['guestPhotos/p1']).toMatchObject({ fileId: 'f1', data: 'data-f1' });
+    docs['properties/p1'].photoFileId = 'f2'; expect((await call({ action: 'photo', propertyId: 'p1' }, 'ops')).photo).toContain('data-f2');
+    expect((await call({ action: 'photo', propertyId: 'p2' }, 'ops')).status).toBe(403);
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    docs['properties/p1'].photoFileId = 'bad'; expect(await load()).toMatchObject({ photo: '', hasPhoto: true });
+    delete docs['properties/p1'].photoFileId; expect((await load()).photo).toBe('');
   });
   it('has nothing for guests: that is the hostel app', async () => {
     for (const action of ['get', 'private', 'constructor']) expect((await call({ action, code: 'abcdefghjk' })).status).toBe(400);

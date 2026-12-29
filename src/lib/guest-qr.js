@@ -40,17 +40,14 @@ export function downloadPng(code, name) {
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-// cards = [{ property, unit, code }]: four to an A4 page, printed from a hidden frame so the PMS screen itself is not printed
-export function printCards(cards) {
-  const f = document.createElement('iframe');
-  f.style.cssText = 'position:fixed;width:0;height:0;border:0'; f.title = 'QR cards to print';
-  document.body.append(f);
-  const d = f.contentDocument;
-  d.open();
-  d.write(`<!doctype html><title>Guest QR</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;font-family:Inter,"Segoe UI",sans-serif;color:#1B2330;display:grid;grid-template-columns:1fr 1fr;gap:8mm}
-    section{height:128mm;border:.3mm solid #C9CED6;border-radius:5mm;padding:8mm;text-align:center;break-inside:avoid;display:flex;flex-direction:column;justify-content:space-between}h1{font-size:17pt;margin:0;line-height:1.15}p{margin:1mm 0 0;font-size:11pt}svg{width:62mm;height:62mm;margin:auto}small{font-size:8.5pt;overflow-wrap:anywhere}</style>
-    ${cards.map(c => `<section><div><h1>${esc(c.property)}</h1><p>${esc(c.unit)}</p></div>${qrSvg(c.code)}<div><p><b>Scan for songs, movies, stay info and help</b></p><small>${esc(guestLink(c.code))}</small></div></section>`).join('')}`);
-  d.close();
-  f.contentWindow.onafterprint = () => f.remove();
-  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 100);
+export const PER_PAGE = 4;
+// cards = [{ property, unit, code }]: the A4 pages, four cards on each. PrintDialog.vue shows this document and prints it:
+// on screen the pages are grey-backed sheets made to fit the window (--fit, set by the dialog); on paper only the cards.
+export function cardsHtml(cards) {
+  const card = c => `<section><div><h1>${esc(c.property)}</h1><p>${esc(c.unit)}</p></div>${qrSvg(c.code)}<div><p><b>Scan for songs, movies, stay info and help</b></p><small>${esc(guestLink(c.code))}</small></div></section>`;
+  const pages = Array.from({ length: Math.ceil(cards.length / PER_PAGE) }, (_, i) => `<main>${cards.slice(i * PER_PAGE, (i + 1) * PER_PAGE).map(card).join('')}</main>`);
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Guest QR</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;font-family:Inter,"Segoe UI",sans-serif;color:#1B2330}
+    main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8mm;align-content:start}main+main{break-before:page}
+    section{height:128mm;border:.3mm solid #C9CED6;border-radius:5mm;padding:8mm;text-align:center;break-inside:avoid;display:flex;flex-direction:column;justify-content:space-between}h1{font-size:17pt;margin:0;line-height:1.15;overflow-wrap:anywhere}p{margin:1mm 0 0;font-size:11pt;text-wrap:balance}svg{width:62mm;height:62mm;margin:auto}small{font-size:8.5pt;overflow-wrap:anywhere}
+    @media screen{body{background:#E5E7EB;padding:8mm;width:226mm;zoom:var(--fit,.6)}main{width:210mm;height:297mm;padding:12mm;background:#fff;box-shadow:0 1mm 4mm rgba(0,0,0,.18)}main+main{margin-top:8mm}}</style>${pages.join('')}</html>`;
 }

@@ -1,7 +1,7 @@
 // POST /api/guest   Portfolio > Guest QR (29 Dec 2026): the QR codes and the content of the guest page. Data: src/lib/guest-page.js.
 //   Staff only (Authorization: Bearer <Firebase ID token>; canGuestPage, and only their own properties):
-//   { action: 'load', propertyId }               -> { page, shared: { media, rev }, contacts: { contacts, rev, old }, place }   songs, movies and contacts are the same
-//                                                   for every property; old = this property's own numbers, which guests see until the shared ones are saved once;
+//   { action: 'load', propertyId }               -> { page, shared: { media, rev }, contacts: { contacts, rev }, place }   songs, movies and these contacts are
+//                                                   for every property; page.contacts = this property's own numbers, which win over them;
 //                                                   place = { address, lat, lng, approx, hasPhoto, photo }: from Portfolio > Properties
 //   { action: 'photo', propertyId }              -> { photo }   copies the building photo for the guest page (after it was changed there)
 //   { action: 'save', propertyId, rev, page }    -> { page }   412 when someone else saved in between
@@ -35,7 +35,7 @@ async function load(req, b) {
   const db = await store();
   await staff(req, db, b.propertyId);
   const [page, shared, contacts, property] = await Promise.all([db.get(`guestPages/${b.propertyId}`), db.get(MEDIA_DOC), db.get(CONTACTS_DOC), db.get(`properties/${b.propertyId}`)]);
-  return { page: forStaff(page), shared: forList(shared), contacts: { ...forContacts(contacts), old: contacts ? null : cleanContacts(page?.contacts) }, place: { ...placeOf(property), hasPhoto: !!property?.photoFileId, photo: await photoOf(db, b.propertyId, property) } };
+  return { page: forStaff(page), shared: forList(shared), contacts: forContacts(contacts), place: { ...placeOf(property), hasPhoto: !!property?.photoFileId, photo: await photoOf(db, b.propertyId, property) } };
 }
 
 // The building photo as a data: address, '' = none. The hostel app has no Drive, so a small copy is kept in guestPhotos/{propertyId}
@@ -79,14 +79,16 @@ async function saveContacts(req, b) {
 }
 
 async function save(req, b) {
-  const db = await store(), me = await staff(req, db, b.propertyId), next = cleanPage(b.page);
+  const db = await store(), me = await staff(req, db, b.propertyId), next = cleanPage(b.page), problem = contactsProblem(next.contacts);
+  if (problem) throw new HttpError(400, problem);
+  if (!b.page?.contacts) delete next.contacts;   // a PMS page opened before 30 Dec 2026 does not send them: keep what is saved
   const page = await db.transaction(async (read, write) => {
     const path = `guestPages/${b.propertyId}`, now = await read(path);
     // 412, not 409: the transaction helper tries a 409 again
     if ((now?.rev || 0) !== b.rev) throw new HttpError(412, `${now?.updatedByName || 'Someone else'} saved this page while you were editing. Reload to see their changes.`);
     const data = { propertyId: b.propertyId, ...next, rev: b.rev + 1, updatedBy: me.uid, updatedByName: me.name, updatedAt: new Date() };
     write(path, data, Object.keys(data));
-    return forStaff({ ...data, codes: now?.codes });
+    return forStaff({ ...now, ...data });
   });
   return { page };
 }

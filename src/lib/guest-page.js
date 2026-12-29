@@ -7,8 +7,8 @@
 //     codes { <unitId>: code }   rev (goes up on every save)  updatedBy, updatedByName, updatedAt
 //   guestShared/media        { media [{ id, type 'songs' | 'movies', cat, title }], rev, updatedBy, updatedByName, updatedAt }
 //     the songs and movies, one list for every property. id = the YouTube video id, cat = a key in CATS
-//   guestShared/contacts     { contacts { cs | bus | fo: { no, hrs, wa } }, rev, updatedBy, updatedByName, updatedAt }   the numbers, one set for every property
-//     Until it is saved the first time, guests see the older guestPages/{propertyId}.contacts; those stay in the records but are no longer written
+//   guestShared/contacts     { contacts { cs | bus | fo: { no, hrs, wa } }, rev, updatedBy, updatedByName, updatedAt }   the numbers for every property
+//     A property's own number in guestPages/{propertyId}.contacts (same shape) wins, contact by contact, together with its hours and WhatsApp tick
 //     'bus' = Transport (it was only the shuttle bus at first; the key stays so nothing saved is lost)
 //   guestPhotos/{propertyId} { fileId, v, type, data }      a small copy (base64) of properties/{id}.photoFileId, made by api/guest.js: the hostel app can't open Drive
 //   guestCodes/{code}        { propertyId, unitId, active, createdAt, createdBy }   a replaced code stays here with active false
@@ -61,7 +61,7 @@ export function phoneDigits(no) {
 }
 
 export const blankPage = () => ({
-  langs: ['en', 'ms', 'zh'], info: {}, unitInfo: {}, priv: {}, unitPriv: {}, codes: {}, rev: 0
+  langs: ['en', 'ms', 'zh'], info: {}, unitInfo: {}, priv: {}, unitPriv: {}, codes: {}, rev: 0, contacts: cleanContacts()
 });
 
 const text = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
@@ -78,10 +78,11 @@ export function cleanPage(p) {
   return {
     langs: Object.keys(LANGS).filter(l => l === 'en' || langs.includes(l)),
     info: byLang(s.info), unitInfo: byUnit(s.unitInfo, byLang),
-    priv: filled(s.priv, PRIVATE, MAX.priv), unitPriv: byUnit(s.unitPriv, v => filled(v, PRIVATE, MAX.priv))
+    priv: filled(s.priv, PRIVATE, MAX.priv), unitPriv: byUnit(s.unitPriv, v => filled(v, PRIVATE, MAX.priv)),
+    contacts: cleanContacts(s.contacts)
   };
 }
-// The shared contact numbers, always with every key
+// Contact numbers, a property's own or the shared ones; always with every key
 export const cleanContacts = src => Object.fromEntries(CONTACTS.map(({ key }) => {
   const c = obj(obj(src)[key]);
   return [key, { no: text(c.no, MAX.phone), hrs: text(c.hrs, MAX.hours), wa: c.wa === true }];

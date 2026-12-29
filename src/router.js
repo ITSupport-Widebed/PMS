@@ -4,7 +4,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { SITE_TITLE } from '@/lib/site-title.js';
 import { signOut } from 'firebase/auth';
-import { auth, ALLOWED_ROLES, markSeen } from './lib/firebase.js';
+import { auth, ALLOWED_ROLES, markSeen, configMissing } from './lib/firebase.js';
 import { canOpen, can, canStaffAccounts, canAuditLog } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 import { toast } from './lib/toast.js';
@@ -185,6 +185,11 @@ const SCAN_KEY = 'pms-unit-scan';
 export const router = createRouter({ history: createWebHistory(), routes, scrollBehavior: () => ({ top: 0 }) });
 
 router.beforeEach(async to => {
+  // Signed in already: the start address goes straight to the dashboard (or first page), no sign-in screen first
+  if (to.path === '/' && !configMissing && !('noaccess' in to.query)) {
+    const me = await useSession().check();
+    if (me.user && ALLOWED_ROLES.includes(me.role)) return { path: me.weakPassword ? '/change-password' : homeFor(me.role) };
+  }
   if (to.meta.public) return true;
   const me = await useSession().check();
   // A scanned sticker is remembered through sign-in (29 Dec 2026)

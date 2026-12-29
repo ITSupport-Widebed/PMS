@@ -11,7 +11,7 @@ import {
 } from "@/services/notificationService"
 import { askConfirm } from "@/lib/confirm.js"
 import OptionPicker from "@/components/OptionPicker.vue"
-import { alerts, turnOnAlerts, turnOffAlerts } from "@/lib/desktop-alerts.js"
+import { alerts, turnOffAlerts } from "@/lib/desktop-alerts.js"
 import { useSession } from "@/stores/session.js"
 const session = useSession()
 
@@ -84,11 +84,8 @@ const readAll = () => run(() => markAllNotificationsAsRead(notifications.value),
 // Desktop alerts switch (lib/desktop-alerts.js)
 async function toggleAlerts() {
   if (alerts.on) { await turnOffAlerts(); okMsg.value = "Notifications pop-ups are off on this device."; return }
-  const on = await turnOnAlerts(session.role)
-  if (on) okMsg.value = alerts.mode === "push" ? "Push is on: pop-ups even when the PMS is closed." : "Pop-ups are on while the PMS is open. (Push when closed works on the Vercel site.)"
-  if (!on) actionError.value = alerts.permission === "denied"
-    ? "This browser is blocking notifications for the PMS. Click the icon at the left of the address bar, set Notifications to Allow, then press the button again."
-    : "Desktop alerts weren't allowed."
+  okMsg.value = ""
+  alerts.ask = true   // the popup asks, and its Turn on button turns them on
 }
 async function clearRead() {
   const n = clearable.value

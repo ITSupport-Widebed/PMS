@@ -27,8 +27,9 @@
       <div class="co-ph"><b>{{ g.name }}</b><span>{{ g.rows.length + (g.rows.length === 1 ? ' unit' : ' units') }}</span></div>
       <div class="co-row" v-for="c in g.rows" :key="c.key">
         <b class="co-u">{{ c.unitCode }}</b>
-        <span class="pill co-tag" :class="c.kind === 'makeup' ? 'blue' : 'grey'">{{ c.kind === 'makeup' ? 'Make up · check-in tomorrow' : 'Check-out' }}</span>
-        <select v-if="c.status !== 'done'" class="input co-sel" :value="c.uid" :disabled="!!busy || (!g.staff.length && !c.uid)"
+        <span class="pill co-tag" :class="c.kind === 'duty' ? 'green' : c.kind === 'makeup' ? 'blue' : 'grey'">{{ c.kind === 'duty' ? 'Assigned' : c.kind === 'makeup' ? 'Make up · check-in tomorrow' : 'Check-out' }}</span>
+        <!-- A roster cleaning is changed on the duty itself, so only the name shows here -->
+        <select v-if="c.status !== 'done' && c.kind !== 'duty'" class="input co-sel" :value="c.uid" :disabled="!!busy || (!g.staff.length && !c.uid)"
           :aria-label="'Housekeeper for ' + c.unitCode" @change="assign(g, c, $event.target)">
           <option value="" disabled>{{ g.staff.length ? 'Choose housekeeper' : 'Nobody on duty here' }}</option>
           <option v-if="c.uid && !g.staff.some(p => p.uid === c.uid)" :value="c.uid">{{ c.assignedName }}</option>
@@ -63,14 +64,23 @@ export default {
     day() { return this.date || this.own; },
     // On the PIC page the live requests win over what the server said, so an assign shows at once
     rows() {
-      return this.list.map(c => {
-        const unit = c.propertyId + '|' + (c.unitId || c.unitCode), key = c.kind + '|' + unit;
-        if (!this.manage) return { ...c, key };
-        const mine = this.requests.filter(r => r.date === this.day && r.slotId === c.kind && r.propertyId + '|' + (r.unitId || r.unitCode) === unit);
+      if (!this.manage) return this.list.map(c => ({ ...c, key: c.kind + '|' + c.propertyId + '|' + (c.unitId || c.unitCode) }));
+      const today = this.requests.filter(r => r.date === this.day);
+      const unitOf = x => x.propertyId + '|' + (x.unitId || x.unitCode);
+      // Given out by the duty roster (lib/duty-jobs.js), for a unit with no check-out or make up
+      const duty = r => r.slotId === 'duty' && ['assigned', 'done'].includes(r.status);
+      const out = this.list.map(c => {
+        const unit = unitOf(c), mine = today.filter(r => r.slotId === c.kind && unitOf(r) === unit);
         const job = mine.find(r => ['assigned', 'done', 'pending'].includes(r.status)) || mine[0] || null;
-        const shown = job && ['assigned', 'done'].includes(job.status) ? job : null;
-        return { ...c, key, job, status: shown?.status || '', uid: shown?.assignedUid || '', assignedName: shown?.assignedName || '' };
+        const shown = (job && ['assigned', 'done'].includes(job.status) ? job : null) || today.find(r => duty(r) && unitOf(r) === unit) || null;
+        return { ...c, key: c.kind + '|' + unit, job: shown || job, status: shown?.status || '', uid: shown?.assignedUid || '', assignedName: shown?.assignedName || '' };
       });
+      const listed = new Set(this.list.map(unitOf));
+      for (const r of today.filter(x => duty(x) && !listed.has(unitOf(x)))) {
+        out.push({ key: 'duty|' + r.id, kind: 'duty', propertyId: r.propertyId, propertyName: r.propertyName, unitId: r.unitId, unitCode: r.unitCode,
+          job: r, status: r.status, uid: r.assignedUid, assignedName: r.assignedName });
+      }
+      return out;
     },
     groups() {
       const by = new Map();
@@ -81,12 +91,14 @@ export default {
         }
         by.get(c.propertyId).rows.push(c);
       }
-      return [...by.values()];
+      const list = [...by.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      for (const g of list) g.rows.sort((a, b) => String(a.unitCode).localeCompare(String(b.unitCode), undefined, { numeric: true }));
+      return list;
     },
     open() { return this.rows.filter(c => !c.status).length; },
     summary() {
-      const out = this.rows.filter(c => c.kind === 'checkout').length, up = this.rows.length - out;
-      return `${out} check-out${out === 1 ? '' : 's'} · ${up} make up${up === 1 ? '' : 's'} · ${this.open} not assigned`;
+      const n = k => this.rows.filter(c => c.kind === k).length, out = n('checkout'), up = n('makeup'), duty = n('duty');
+      return `${out} check-out${out === 1 ? '' : 's'} · ${up} make up${up === 1 ? '' : 's'}${duty ? ` · ${duty} assigned` : ''} · ${this.open} not assigned`;
     }
   },
   watch: {

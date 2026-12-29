@@ -139,6 +139,9 @@
 
     </div>
 
+    <!-- 29 Dec 2026: a PMS row's booking, in the same popup as Portfolio > Bookings -->
+    <div class="pf" v-if="bkOpen"><BookingDrawer :key="bkOpen.id" :booking="bkOpen" :acc="bkAcc" @close="closeBooking" @saved="bkChanged = true; closeBooking()" @patched="onBookingPatched" @deleted="bkChanged = true; closeBooking()" /></div>
+
     <!-- Unit statement page (Figma 7:197) -->
     <template v-if="selOpen">
       <div class="stmt-page" v-esc="() => { selOpen = false }">
@@ -216,7 +219,7 @@
                     </tr>
                     <tr v-else class="m-row" :class="{ est: l.estimated }">
                       <td v-if="removing"><input type="checkbox" :value="l.id || l.reservationNo" v-model="picked" :aria-label="'Select ' + l.reservationNo"></td>
-                      <td><span>{{ l.reservationNo }}</span><div class="tag-est" v-show="l.note && !l.estimated" :title="l.note">{{ l.note }}</div><div class="tag-unpaid" v-if="l.pmsPay">{{ payNote(l) }}</div><div class="tag-moved" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div></td>
+                      <td><button type="button" class="bk-link" v-if="canOpenBooking(l)" @click="openBooking(l)" title="Open the booking">{{ l.reservationNo }}</button><span v-else>{{ l.reservationNo }}</span><div class="tag-est" v-show="l.note && !l.estimated" :title="l.note">{{ l.note }}</div><div class="tag-unpaid" v-if="l.pmsPay">{{ payNote(l) }}</div><div class="tag-moved" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div></td>
                       <td>{{ l.source }}</td>
                       <td>{{ dmy(l.arrival) }}</td><td>{{ dmy(l.departure) }}</td>
                       <td class="num">{{ l.nights }}</td>
@@ -230,7 +233,7 @@
                       <td><span class="pill" :class="l.manual || l.estimated ? 'amber' : (l.edited ? 'blue' : 'green')">{{ l.manual ? 'Manual' : l.estimated ? 'Estimated' : (l.edited ? 'Edited' : (l.final ? 'Final' : 'Entered')) }}</span></td>
                       <td><label v-if="l.cleaning > 0 && l.method === 'Net'" class="cl-in" :title="'Commission also taken off the cleaning fee (RM ' + amt(l.cleaning) + ')'"><input type="checkbox" :checked="l.cleaningIn" :disabled="busy || locked(sel)" @change="saveCleaning(l, $event.target.checked)" :aria-label="'Cleaning fee in commission for ' + l.reservationNo"> {{ amt(l.cleaning) }}</label><span class="muted" v-else>-</span></td>
                       <td class="ct-m"><div class="mc-body">
-                        <div class="mc-top"><label class="mc-title"><input type="checkbox" class="mc-pick" v-if="removing" :value="l.id || l.reservationNo" v-model="picked" :aria-label="'Select ' + l.reservationNo">{{ l.reservationNo }}</label><span class="mc-tags"><span class="pill" :class="l.manual || l.estimated ? 'amber' : (l.edited ? 'blue' : 'green')">{{ l.manual ? 'Manual' : l.estimated ? 'Estimated' : (l.edited ? 'Edited' : (l.final ? 'Final' : 'Entered')) }}</span></span></div>
+                        <div class="mc-top"><label class="mc-title"><input type="checkbox" class="mc-pick" v-if="removing" :value="l.id || l.reservationNo" v-model="picked" :aria-label="'Select ' + l.reservationNo"><button type="button" class="bk-link" v-if="canOpenBooking(l)" @click.prevent="openBooking(l)">{{ l.reservationNo }}</button><template v-else>{{ l.reservationNo }}</template></label><span class="mc-tags"><span class="pill" :class="l.manual || l.estimated ? 'amber' : (l.edited ? 'blue' : 'green')">{{ l.manual ? 'Manual' : l.estimated ? 'Estimated' : (l.edited ? 'Edited' : (l.final ? 'Final' : 'Entered')) }}</span></span></div>
                         <div class="mc-sub">{{ `${l.source} · ${l.nights} ${l.nights === 1 ? 'night' : 'nights'}` }}</div>
                         <div class="mc-sub">{{ `${dmy(l.arrival)} to ${dmy(l.departure)}` }}</div>
                         <div class="mc-sub">{{ [l.guestPaid == null ? '' : `Guest paid ${amt(l.guestPaid)}`, l.platform == null ? '' : `Platform cut ${amt(-l.platform)}`].filter(Boolean).join(' · ') }}</div>
@@ -365,13 +368,16 @@ import { clearCache } from '@/lib/cache.js';
 import { toast } from '@/lib/toast.js';
 import { completeStatement } from '@/lib/statement-approve.js';
 import { syncPmsRent } from '@/lib/pms-rent.js';
+import BookingDrawer from '@/pages/Portfolio/Bookings/BookingDrawer.vue';
+import { levelAccess } from '@/lib/portfolio-access.js';
+import '@/pages/Portfolio/portfolio.css';   // the booking popup's styles (all under .pf)
 import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { otaKeyOf, DM_STARTER, paymentSummary, byUnit, nextMonth, r2, poolShares } from '@/lib/engine.js';
 import { FEE_TYPES, arrangementsOf, arrangementName } from '@/lib/fee-types.js';
 import { loadProperties, loadSetup, loadBookings, loadExpenses, audit, friendlyError, download, loadXlsxLib, statementId, monthSummary, latestVersion } from '@/lib/finance-data.js';
 import { draftRecord, monthEndFromSummaries, fileLines, ALL_MONTHS } from '@/lib/summaries.js';
 import { propertyMonth, readUnit, markDirty, markFrom, canWriteSummaries } from '@/lib/summary-data.js';
-import { rm, amt, pct, dmy, monthName, monthOffset } from '@/lib/format.js';
+import { rm, amt, pct, dmy, monthName, monthOffset, payoutMonth } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import { lastProperty, rememberProperty } from '@/lib/last-property.js';
 import { stateTag } from '@/lib/states.js';
@@ -403,7 +409,7 @@ import ConfirmReason from '@/components/ConfirmReason.vue';
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import DateInput from '@/components/DateInput.vue';
 export default {
-  components: { DateInput, PropertyPicker, OptionPicker, MonthPicker, AddBookingModal, RemoveBookingsModal, RemovedBookings, StatementLines, ConfirmReason, FormulaInfo },
+  components: { BookingDrawer, DateInput, PropertyPicker, OptionPicker, MonthPicker, AddBookingModal, RemoveBookingsModal, RemovedBookings, StatementLines, ConfirmReason, FormulaInfo },
   beforeCreate() { params = new URLSearchParams(location.search); },
   data() {
     return {
@@ -411,7 +417,7 @@ export default {
       STATUS, FEE_TYPES, SHORT, rm, amt, pct, dmy, monthName, nextMonth, pctOut, arrangementName,
       poolZero: {},   // Pool Sharing: units with 0 bookings confirmed by hand this month { unitId: { by, byName, at } }
       role: me.role,
-      properties: [], propertyId: params.get('property') || lastProperty(), month: params.get('month') || monthOffset(-1),
+      properties: [], propertyId: params.get('property') || lastProperty(), month: params.get('month') || payoutMonth(),
       months: Array.from({ length: 13 }, (_, i) => monthOffset(1 - i)),
       prop: null, ums: [], unitFull: {}, rateVersions: null, payHistory: {},
       rows: [], checklist: [], summary: { income: 0, fixed: 0, share: 0, balToPay: 0, carried: 0 },
@@ -423,7 +429,8 @@ export default {
       toast, sel: null, selOpen: false, ctripInput: {}, ctripKind: {}, ctripEdit: null, editing: false, editAsk: false, draft: {}, draft0: {}, editReason: '',
       settingsOpen: false, set: {}, confirming: false, reopening: false, overrideReason: '',
       dlOpen: false, approvals: {}, pulling: false, pullReason: '',
-      menuOpen: false, removing: false, picked: [], removeAsk: false, addOpen: false
+      menuOpen: false, removing: false, picked: [], removeAsk: false, addOpen: false,
+      bkOpen: null, bkChanged: false, bkAcc: levelAccess(me)
     };
   },
   // Remember the property for the next page (see lib/last-property.js)
@@ -448,6 +455,26 @@ export default {
     // Summary cards: set the list's filter (if any) and scroll to it.
     // A PMS row's rent not (fully) received. On this screen only, never on the statement files.
     payNote(l) { return l.pmsPay === 'part' ? `Part paid: RM ${amt(l.pmsReceived)} of ${amt(l.guestPaid)}` : 'Unpaid: rent not received'; },
+    // ---- The booking behind a PMS row ----
+    canOpenBooking(l) { return !!l.pmsBookingId && this.bkAcc.bkView && !this.removing && !this.editing; },
+    async openBooking(l) {
+      this.busy = true; this.error = '';
+      try {
+        const s = await getDoc(doc(db, 'offlineBookings', l.pmsBookingId));
+        if (s.exists()) { this.bkChanged = false; this.bkOpen = { id: s.id, ...s.data() }; }
+        else this.error = `Booking ${l.reservationNo} is no longer in the PMS.`;
+      } catch (e) { this.error = friendlyError(e, 'open the booking'); }
+      this.busy = false;
+    },
+    onBookingPatched(p) { this.bkChanged = true; this.bkOpen = { ...this.bkOpen, ...p }; },
+    // Something was saved: the month is brought up to date again and the statement reopened
+    async closeBooking() {
+      this.bkOpen = null;
+      if (!this.bkChanged || !this.sel) return;
+      this.bkChanged = false; this.busy = true;
+      try { await this.reloadAt(this.sel.unitId); } catch (e) { this.error = friendlyError(e, 'reload the statement'); }
+      this.busy = false;
+    },
     kpiGo(key, ref = 'list') { if (key) this.filter = key; this.$nextTick(() => this.$refs[ref]?.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
     propertyName() { return this.properties.find(p => p.id === this.propertyId)?.name || ''; },
     property() { return this.properties.find(p => p.id === this.propertyId) || {}; },

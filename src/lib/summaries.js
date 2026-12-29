@@ -60,6 +60,7 @@ export function statementRecord(s, u, month) {
       departure: bk.departure, nights: bk.nights, method: l.method, guestPaid: l.guestPaid, platform: l.platform,
       pto: l.pto, estimated: l.estimated, final: !!l.final, edited: l.edited, note: l.note, financeAmount: l.booking.financeAmount ?? null,
       manual: !!l.booking.manual, moved: l.booking.movedByHand?.fromUnitCode || null,
+      ...(l.booking.pmsBookingId ? { pmsBookingId: l.booking.pmsBookingId } : {}),
       ...(l.booking.pmsPay ? { pmsPay: l.booking.pmsPay, pmsReceived: l.booking.pmsReceived || 0 } : {}) }); }),
     expenseLines: s.expenses.map(e => ({ expenseId: e.id, date: e.date, kind: e.kind, type: e.type, description: e.description, amount: e.signed })),
     totals: { nights: s.nights, totalReceivable: s.totalReceivable, serviceFee: s.serviceFee || 0, utilityFee: s.utilityFee || 0, sstOnFee: s.sstOnFee || 0,

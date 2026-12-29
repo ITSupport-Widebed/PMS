@@ -30,7 +30,8 @@ export async function loadEzeeBookings(propertyId, months) {
     }
   }
   // Rows retired when a reservation was split into one booking per room are not real bookings
-  return [...found.values()].filter(b => b.supersededBy !== 'split rows')
+  // 29 Dec 2026: rows made from PMS bookings are not eZee bookings; an eZee row left off a statement because the PMS has the stay is not cancelled
+  return [...found.values()].filter(b => b.supersededBy !== 'split rows' && !b.fromPms).map(b => (b.pmsReplaced ? { ...b, status: 'active' } : b))
     .sort((a, b) => (b.arrival || '').localeCompare(a.arrival || '') || String(a.unitCode || '').localeCompare(String(b.unitCode || '')));
 }
 

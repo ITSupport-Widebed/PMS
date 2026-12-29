@@ -270,7 +270,7 @@ export default {
       const months = []; let y = +this.today.slice(0, 4), m = +this.today.slice(5, 7);
       for (let i = 0; i < 30; i++) { months.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } }
       // 22 Dec 2026: id and kind kept, so a move date can open its booking
-      const read = (q, kind) => getDocs(q).then(s => s.docs.map(d => ({ ...d.data(), id: d.id, kind }))).catch(e => { console.warn('Rent status:', e.code || e.message); this.occError = 'Some bookings could not be read, so rent status may be incomplete.'; return []; });
+      const read = (q, kind) => getDocs(q).then(s => s.docs.filter(d => !d.data().fromPms).map(d => ({ ...d.data(), id: d.id, kind }))).catch(e => { console.warn('Rent status:', e.code || e.message); this.occError = 'Some bookings could not be read, so rent status may be incomplete.'; return []; });
       // 16 Nov 2026: and the 12 months before, for "Vacant since" (the last stay that ended)
       const past = []; y = +this.today.slice(0, 4); m = +this.today.slice(5, 7);
       for (let i = 0; i < 12; i++) { m--; if (m < 1) { m = 12; y--; } past.push(`${y}-${String(m).padStart(2, '0')}`); }

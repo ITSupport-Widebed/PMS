@@ -181,7 +181,7 @@ export default {
       this.exporting = true; this.exportNote = ''; this.error = '';
       try {
         const snap = await getScoped(scoped(query(collection(db, 'bookings'), where('departure', '==', this.exportDate))));   // my properties only
-        const rows = snap.docs.map(d => d.data()).filter(b => b.status !== 'cancelled' && Number(b.nights) < 30);
+        const rows = snap.docs.map(d => d.data()).filter(b => b.status !== 'cancelled' && !b.fromPms && Number(b.nights) < 30);
         const propName = id => this.properties.find(p => p.id === id)?.name || id;
         rows.sort((a, b) => propName(a.propertyId).localeCompare(propName(b.propertyId)) || byUnit(a.unitCode || '', b.unitCode || ''));
         const setups = {};

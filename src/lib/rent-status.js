@@ -16,5 +16,5 @@ export async function tenantedUnitIds(propertyId, today = dayOffset(0)) {
   const [ez, off] = await Promise.all([
     read(query(collection(db, 'bookings'), where('propertyId', '==', propertyId), where('departureMonth', 'in', months))),
     read(query(collection(db, 'offlineBookings'), where('propertyId', '==', propertyId)))]);
-  return occupiedUnitIds([...ez, ...off], today);
+  return occupiedUnitIds([...ez.filter(b => !b.fromPms), ...off], today);
 }

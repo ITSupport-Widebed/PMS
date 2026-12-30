@@ -78,7 +78,7 @@ describe('api/guest', () => {
     handler = (await import('../../../api/guest.js')).default;
   });
   afterEach(() => { vi.unstubAllGlobals(); for (const k of ['FIREBASE_ADMIN_JSON', 'FIREBASE_API_KEY']) delete process.env[k]; });
-  const page = { langs: ['en', 'ms'], info: { en: { welcome: 'Hello' } }, priv: { wpw: 'pw-123' }, contacts: { fo: { no: '06-123 4567' } } };
+  const page = { langs: ['en', 'ms'], info: { en: { welcome: 'Hello' } }, priv: { wpw: 'pw-123' } };
 
   it('lets only allowed staff in, on their own properties', async () => {
     expect((await call({ action: 'load', propertyId: 'p1' })).status).toBe(401);
@@ -126,8 +126,22 @@ describe('api/guest', () => {
     const late = await call({ action: 'save', propertyId: 'p1', rev: 0, page }, 'ops');
     expect(late.status).toBe(412); expect(late.error).toContain('Dee');
   });
-  it('refuses a number that is not a phone number', async () => {
-    expect((await call({ action: 'save', propertyId: 'p1', rev: 0, page: { contacts: { bus: { no: 'ask' } } } }, 'dir')).error).toContain('Transport');
+  it('keeps contact numbers for every property, and a property\'s own', async () => {
+    const save = (more, as = 'ops') => call({ action: 'saveContacts', propertyId: 'p1', rev: 0, contacts: { fo: { no: '06-123 4567', wa: true, bad: 1 } }, ...more }, as);
+    const none = { no: '', hrs: '', wa: false }, all = { cs: none, bus: none, fo: { no: '06-123 4567', hrs: '', wa: true } };
+    docs['guestPages/p1'] = { langs: ['en'], info: {}, contacts: { cs: { no: '012-345 6789' } }, rev: 3 };
+    const first = await call({ action: 'load', propertyId: 'p1' }, 'ops');
+    expect(first.contacts).toEqual({ contacts: { cs: none, bus: none, fo: none }, rev: 0 }); expect(first.page.contacts).toEqual({ cs: { ...none, no: '012-345 6789' }, bus: none, fo: none });
+    expect((await save({ propertyId: 'p2' })).status).toBe(403); expect((await save({}, 'it')).status).toBe(403);
+    expect((await save({ contacts: { bus: { no: 'ask' } } })).error).toContain('Transport'); expect(docs['guestShared/contacts']).toBeUndefined();
+    expect((await save()).contacts).toEqual({ contacts: all, rev: 1 });
+    expect((await call({ action: 'load', propertyId: 'p2' }, 'dir')).contacts).toEqual({ contacts: all, rev: 1 });
+    expect((await save()).status).toBe(412);
+    // An older PMS page sends no numbers: the property's own stay
+    const kept = await call({ action: 'save', propertyId: 'p1', rev: 3, page }, 'ops'); expect(docs['guestPages/p1'].contacts.cs.no).toBe('012-345 6789'); expect(kept.page.contacts.cs.no).toBe('012-345 6789');
+    expect((await call({ action: 'save', propertyId: 'p1', rev: 4, page: { ...page, contacts: { fo: { no: 'ask' } } } }, 'ops')).error).toContain('Front office');
+    const own = await call({ action: 'save', propertyId: 'p1', rev: 4, page: { ...page, contacts: { fo: { no: '03-1111 2222' } } } }, 'ops');
+    expect(own.page.contacts).toEqual({ cs: none, bus: none, fo: { ...none, no: '03-1111 2222' } }); expect(docs['guestShared/contacts'].contacts).toEqual(all);
   });
   it('copies the building photo once, again after a change, and opens without it when Drive fails', async () => {
     const drive = await import('../../../api/drive.js'); expect(await drive.buildingPhoto('../x').catch(e => e.status)).toBe(400);

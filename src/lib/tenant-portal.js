@@ -8,6 +8,7 @@
 //   settings / saveSettings { daysAfter, daysBefore }   Booking settings > Tenant portal
 // VITE_TENANT_PORTAL_URL = the Owner Portal's address, e.g. https://<portal>.vercel.app (in .env.local and the PMS Vercel
 // project). The portal must allow this site's address (TENANT_STAFF_ORIGINS on the portal, see OwnerPortal/SETUP.md).
+import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '@/lib/firebase.js';
 
 export const PORTAL_URL = (import.meta.env.VITE_TENANT_PORTAL_URL || '').replace(/\/$/, '');
@@ -26,13 +27,19 @@ export async function portalCall(action, body = {}) {
   return j;
 }
 
-// The message staff copy or send on WhatsApp right after a reset (the password is never shown again)
+// 29 Dec 2026: passwords made in this tab, by booking id, so the box is still there after another tab or closing the booking.
+// Memory only (never saved in the browser): gone after a page refresh, and cleared when the person signs out.
+export const madeLogins = new Map();
+let who = null;
+onAuthStateChanged(auth, u => { const id = u?.uid || null; if (id !== who) madeLogins.clear(); who = id; });
+
+// The message staff copy or send on WhatsApp. With no password (after a refresh) it points to the one sent before.
 export function loginMessage({ name, bookingNo, password, link, loginFrom, loginUntil }, dmy) {
   return [
     `Hi${name ? ' ' + String(name).trim().split(/\s+/)[0] : ''}, here is your Widebed tenant portal login.`,
     `Link: ${link}`,
     `Booking no.: ${bookingNo}`,
-    `Password: ${password}`,
+    password ? `Password: ${password}` : 'Password: the one we sent you before',
     loginFrom ? `You can sign in from ${dmy(loginFrom)}${loginUntil ? ` until ${dmy(loginUntil)}` : ''}.` : '',
     'Please keep your password private.'
   ].filter(Boolean).join('\n');

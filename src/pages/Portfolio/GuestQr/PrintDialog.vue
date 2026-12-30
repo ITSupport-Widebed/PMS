@@ -14,7 +14,7 @@
 import { cardsHtml, PER_PAGE, isTestAddress } from '@/lib/guest-qr.js';
 
 export default {
-  props: { cards: { type: Array, required: true } },   // [{ property, unit, code }]
+  props: { cards: { type: Array, required: true } },   // [{ property, unit, code, wifi }]
   emits: ['close'],
   data() { return { ready: false, html: cardsHtml(this.cards), pages: Math.ceil(this.cards.length / PER_PAGE), test: isTestAddress() }; },
   watch: { ready() { this.$nextTick(() => this.$refs.go?.focus()); } },

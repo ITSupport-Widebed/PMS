@@ -75,7 +75,10 @@ export function placeText(rec, which) {
 // where it started (the clock-in place, then each check-in's); the last piece ends at clock-out (or now while still in).
 // Minutes are cut at whole minutes from the clock-in, so the pieces add up to the worked minutes exactly. The app
 // (attendance_model.dart DayAttendance.stops) does the same sum.
+// Visit Out (rules Draft 1.94) adds outAt, outLat, outLng to a check-in: from then until the next Visit In or the clock-out
+// the time is "Between visits". It is still worked time.
 export const OFFSITE = 'Off-site';
+export const BETWEEN = 'Between visits';
 export const placeLabel = (inArea, place) => (inArea === false ? OFFSITE : (String(place || '').trim() || MAIN_PLACE));
 // The export names each off-site spot by the start of its address: "Saikong Kitchen, G-23A, United Point Mall, …" → "Saikong Kitchen"
 export function placeShort(place) {
@@ -85,6 +88,7 @@ export function placeShort(place) {
 }
 const sheetLabel = (inArea, place, lat, lng) => inArea !== false ? placeLabel(inArea, place)
   : `${OFFSITE}: ${placeShort(place) || (typeof lat === 'number' && typeof lng === 'number' ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'place not recorded')}`;
+export const stopWord = s => (s.visitOut ? 'Visit out' : s.checkIn ? 'Visit in' : 'Clock in');
 export function checkinsOf(rec) {
   const m = rec?.checkins && typeof rec.checkins === 'object' ? rec.checkins : {};
   return Object.entries(m)
@@ -97,9 +101,11 @@ export function sessionStops(rec, nowMs = Date.now()) {
   if (t0 == null) return [];
   const end = toMs(rec.clockOut);
   const total = end != null ? (minutesOf(rec) || 0) : Math.max(0, Math.min(24 * 60, Math.floor((nowMs - t0) / 60000)));
+  const spot = (lat, lng) => (typeof lat === 'number' && typeof lng === 'number' ? `https://www.google.com/maps?q=${lat},${lng}` : '');
   const pts = [{ at: t0, label: placeLabel(rec.clockInInArea, rec.clockInPlace), sheet: sheetLabel(rec.clockInInArea, rec.clockInPlace, rec.clockInLat, rec.clockInLng), checkIn: false, map: rec.clockInInArea === false ? mapLink(rec, 'In') : '' },
-    ...checkinsOf(rec).map(c => ({ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), sheet: sheetLabel(c.inArea, c.place, c.lat, c.lng), detail: c.inArea === false ? c.place || '' : '', checkIn: true,
-      map: c.inArea === false && typeof c.lat === 'number' && typeof c.lng === 'number' ? `https://www.google.com/maps?q=${c.lat},${c.lng}` : '' }))];
+    ...checkinsOf(rec).flatMap(c => [{ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), sheet: sheetLabel(c.inArea, c.place, c.lat, c.lng), detail: c.inArea === false ? c.place || '' : '', note: String(c.note || '').trim(), offsite: c.inArea === false, checkIn: true,
+      map: c.inArea === false ? spot(c.lat, c.lng) : '' },
+    ...('outAt' in c ? [{ at: toMs(c.outAt) ?? nowMs, label: BETWEEN, sheet: BETWEEN, checkIn: false, visitOut: true, map: spot(c.outLat, c.outLng) }] : [])])];
   const mark = t => Math.max(0, Math.min(total, Math.floor((t - t0) / 60000)));
   return pts.map((p, i) => ({ ...p, minutes: Math.max(0, (i + 1 < pts.length ? mark(pts[i + 1].at) : total) - mark(p.at)) }));
 }
@@ -108,7 +114,7 @@ export function sessionStops(rec, nowMs = Date.now()) {
 export function placeHours(rec, nowMs = Date.now(), by = 'label') {
   if (!checkinsOf(rec).length) return [];
   const m = new Map();
-  for (const p of sessionStops(rec, nowMs)) m.set(p[by], (m.get(p[by]) || 0) + p.minutes);
+  for (const p of sessionStops(rec, nowMs)) if (!p.visitOut || p.minutes) m.set(p[by], (m.get(p[by]) || 0) + p.minutes);
   return [...m].map(([label, minutes]) => ({ label, minutes })).sort((a, b) => b.minutes - a.minutes);
 }
 // A person's minutes per place over a report's days: a day with check-ins by its pieces, any other day all to its clock-in place.

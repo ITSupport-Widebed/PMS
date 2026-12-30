@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.94, 30 Dec 2026 (Crane): attendance: Visit Out. The last visit (checkins.c<n>) may get outAt, outLat, outLng,
+//   outAccuracy and outMocked once, while still clocked in. See attVoOk.
 // Draft 1.93, 29 Dec 2026 (Khairul): config/housekeeping may hold checklist (the room checklist, at most 20 rows).
 //   cleaningRequests may hold report (the answers), set when it is marked done.
 //   unitQr/{code} (unit QR stickers): created and disabled with the unitQr tick; any staff may read one code.
@@ -2907,6 +2909,20 @@ service cloud.firestore {
         && attPlaceOk(c.lat, c.lng, c.inArea, c.get('placeIdx', -1), c.get('place', null));
     }
 
+    // Draft 1.94 (Crane): Visit Out. The last visit c<n> gets its out fields once, with the server's time. Any position is
+    //   fine (they are leaving), so there is no place check.
+    function attVoOk(r, o) {
+      let n = o.checkinCount;
+      let k = 'c' + string(n);
+      let a = o.checkins[k];
+      let c = r.checkins[k];
+      return r.checkinCount == n && !('outAt' in a)
+        && r.checkins.diff(o.checkins).affectedKeys() == [k].toSet()
+        && c.diff(a).affectedKeys().hasOnly(['outAt', 'outLat', 'outLng', 'outAccuracy', 'outMocked'])
+        && c.outAt == request.time && c.outMocked == false && c.outLat is number && c.outLng is number
+        && (c.get('outAccuracy', 0) is number);
+    }
+
     match /attendance/{id} {
       // Your own records (a list query must filter uid == you). resource == null: "has today's record been made yet?"
       allow read: if hrOrDir() || (anyStaff() && (resource == null || od().uid == me()));
@@ -2966,7 +2982,7 @@ service cloud.firestore {
               && !('clockOut' in od())
               && changed().hasOnly(['checkins', 'checkinCount', 'updatedAt'])
               && nd().updatedAt == request.time
-              && attCkOk(nd(), od())
+              && (attCkOk(nd(), od()) || attVoOk(nd(), od()))
             ) || (
               'clockOut' in od()
               && !('workedMinutes' in od())

@@ -68,7 +68,7 @@
         <div class="kpi"><div class="label">Absent</div><div class="value" :class="{ alert: totals.absent }">{{ totals.absent }}</div><div class="hint">working day, no clock-in, no leave</div></div>
       </div>
 
-      <!-- Daily Report: the payroll sheet's columns (CLOCK_IN_PAYROLL.xlsx). The Excel export keeps the payroll sheet's own look. -->
+      <!-- Daily Report: the payroll sheet's columns (CLOCK_IN_PAYROLL.xlsx). The Excel file is built in attendance-export.js. -->
       <section class="card at-card" :class="{ 'at-full': full }">
         <div class="at-card-head">
           <div>
@@ -163,10 +163,10 @@
                           <!-- 1.9.0: check-ins between clock-in and clock-out: hours at each place, biggest first; the button opens the day's stops -->
                           <span class="at-hours" v-if="x.places && x.places.length">
                             <span v-for="pl in x.places" :key="pl.label" :class="placePill(pl.label)">{{ placeHoursShort([pl]) }}</span>
-                            <button type="button" class="at-stops-btn" :aria-expanded="String(stopsOpen(p.uid + row.key + k))" @click.stop="toggleStops(p.uid + row.key + k)">{{ `${x.stops.length - 1} check-in${x.stops.length === 2 ? '' : 's'} ${stopsOpen(p.uid + row.key + k) ? '▾' : '▸'}` }}</button>
+                            <button type="button" class="at-stops-btn" :aria-expanded="String(stopsOpen(p.uid + row.key + k))" @click.stop="toggleStops(p.uid + row.key + k)">{{ `${visitCount(x)} visit${visitCount(x) === 1 ? '' : 's'} ${stopsOpen(p.uid + row.key + k) ? '▾' : '▸'}` }}</button>
                           </span>
                           <span class="at-stops" v-if="x.places && x.places.length && stopsOpen(p.uid + row.key + k)">
-                            <template v-for="(s, j) in x.stops" :key="j"><span class="muted">{{ clock(s.at) }}</span><span>{{ s.checkIn ? 'Check in' : 'Clock in' }}</span><span><b><a v-if="s.map" class="link" :href="s.map" target="_blank" rel="noopener" @click.stop title="Open the spot on Google Maps">{{ s.label }}</a><template v-else>{{ s.label }}</template></b><span class="muted" v-if="s.detail">{{ ` · ${s.detail}` }}</span></span><span class="num">{{ duration(s.minutes) || '0h 00m' }}</span></template>
+                            <template v-for="(s, j) in x.stops" :key="j"><span class="muted">{{ clock(s.at) }}</span><span>{{ stopWord(s) }}</span><span><b><a v-if="s.map" class="link" :href="s.map" target="_blank" rel="noopener" @click.stop title="Open the spot on Google Maps">{{ s.label }}</a><template v-else>{{ s.label }}</template></b><span class="muted" v-if="s.detail || s.note">{{ ` · ${[s.detail, s.note].filter(Boolean).join(' — ')}` }}</span></span><span class="num">{{ duration(s.minutes) || '0h 00m' }}</span></template>
                             <template v-if="x.outTime"><span class="muted">{{ clock(x.rec.clockOut) }}</span><span>Clock out</span><span>{{ x.outPlace }}</span><span class="num muted">{{ `total ${duration(x.stops.reduce((t, s) => t + s.minutes, 0)) || '0h 00m'}` }}</span></template>
                           </span>
                           <span v-if="x.inKind && x.inKind !== 'normal'" :class="resultPill(x.inKind)">{{ x.inResult }}</span>
@@ -196,7 +196,7 @@
                           <!-- 1.9.0: hours per place and the stops, always open on a phone -->
                           <div class="at-hours" v-if="x.places && x.places.length"><span v-for="pl in x.places" :key="pl.label" :class="placePill(pl.label)">{{ placeHoursShort([pl]) }}</span></div>
                           <span class="at-stops" v-if="x.places && x.places.length">
-                            <template v-for="(s, j) in x.stops" :key="j"><span class="muted">{{ clock(s.at) }}</span><span>{{ s.checkIn ? 'Check in' : 'Clock in' }}</span><span><b><a v-if="s.map" class="link" :href="s.map" target="_blank" rel="noopener" @click.stop title="Open the spot on Google Maps">{{ s.label }}</a><template v-else>{{ s.label }}</template></b><span class="muted" v-if="s.detail">{{ ` · ${s.detail}` }}</span></span><span class="num">{{ duration(s.minutes) || '0h 00m' }}</span></template>
+                            <template v-for="(s, j) in x.stops" :key="j"><span class="muted">{{ clock(s.at) }}</span><span>{{ stopWord(s) }}</span><span><b><a v-if="s.map" class="link" :href="s.map" target="_blank" rel="noopener" @click.stop title="Open the spot on Google Maps">{{ s.label }}</a><template v-else>{{ s.label }}</template></b><span class="muted" v-if="s.detail || s.note">{{ ` · ${[s.detail, s.note].filter(Boolean).join(' — ')}` }}</span></span><span class="num">{{ duration(s.minutes) || '0h 00m' }}</span></template>
                             <template v-if="x.outTime"><span class="muted">{{ clock(x.rec.clockOut) }}</span><span>Clock out</span><span>{{ x.outPlace }}</span><span class="num muted">{{ `total ${duration(x.stops.reduce((t, s) => t + s.minutes, 0)) || '0h 00m'}` }}</span></template>
                           </span>
                           <div class="at-m-flags" v-if="(x.inKind && x.inKind !== 'normal') || (x.outKind && x.outKind !== 'normal')"><span v-if="x.inKind && x.inKind !== 'normal'" :class="resultPill(x.inKind)">{{ x.inResult }}</span><span v-if="x.outKind && x.outKind !== 'normal'" :class="resultPill(x.outKind)">{{ x.outResult }}</span></div>
@@ -218,8 +218,8 @@
           <span><span class="pill amber">Short</span> less than that</span>
           <span><span class="pill red">Absent</span> working day, no clock-in, no leave</span>
           <span><span class="pill grey">Rest</span> from each person's working days</span>
-          <span><span class="pill blue">Off-site</span> clocked or checked in away from every location</span>
-          <span><b>Hours by place</b> each piece of time counts for the place where it started; travel counts for the place left. All places add up to Work (min).</span>
+          <span><span class="pill blue">Off-site</span> clocked in or visiting away from every location</span>
+          <span><b>Hours by place</b> time counts for a place until Visit Out, the next Visit In or the clock-out. After a Visit Out it shows as Between visits. All places add up to Work (min).</span>
           <details class="at-how">
             <summary>How these are counted</summary>
             <p>Working days and hours come from the <b>Working days</b> tab: a person's own days first, then their department's, then the company default.
@@ -521,8 +521,8 @@
         </div>
         <!-- 1.9.0: check-ins come from the app and stay as they are; the hours by place follow the new times -->
         <div class="at-fix-ck" v-if="fixCheckins.length">
-          <b>Check-ins from the app</b> (kept as they are): {{ fixCheckins.map(c => `${clock(c.at)} ${c.label}`).join(' · ') }}<br>
-          Changing clock in / out counts the hours by place again. A check-in outside the new times is left out of the hours.
+          <b>Visits from the app</b> (kept as they are): {{ fixCheckins.map(c => `${clock(c.at)} ${c.label}`).join(' · ') }}<br>
+          Changing clock in / out counts the hours by place again. A visit outside the new times is left out of the hours.
         </div>
         <div class="field">
           <label for="fNote" class="req">What happened (audit log)</label>
@@ -540,15 +540,16 @@
 
 <script>
 import { ROLE_LABEL } from '@/lib/firebase.js';
-import { friendlyError, loadXlsxLib } from '@/lib/finance-data.js';
+import { friendlyError, loadXlsxLib, download } from '@/lib/finance-data.js';
+import { attendanceFile, XLSX_MIME } from './attendance-export.js';
 import { useSession } from '@/stores/session.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import Paged from '@/components/Paged.vue';
 import {
   DEFAULT_CFG, MAIN_PLACE, MAX_PLACES, parseLatLng, DAY_NAMES, KIND, loadConfig, saveConfig, loadRecords, loadFirstDay, loadStaff, loadHolidays,
   minutesOf, clock, hhmm, hm, duration, dayKey, daysBetween, weekday, saveCorrection, addHoliday, addHolidays, removeHoliday,
-  parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, reportSheet, generatedStamp, requiredMinutes,
-  placeHoursShort, sessionStops, OFFSITE, monthRange, championBoard, loadChampionOut, saveChampionOut
+  parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, generatedStamp, requiredMinutes,
+  placeHoursShort, sessionStops, stopWord, OFFSITE, BETWEEN, monthRange, championBoard, loadChampionOut, saveChampionOut
 } from './attendance.js';
 import { loadHRDetails, loadFirstClockIns } from './attendance.js';
 import { loadLeaveBetween, leaveByDay, startDates, loadLeaveTypes } from './leave.js';
@@ -772,7 +773,9 @@ export default {
     onKey(e) { if (e.key !== 'Escape') return; if (this.perOpen) this.perOpen = false; else if (this.fix) this.closeFix(); else if (this.full) this.full = false; },
     clock, duration, minutesOf, hm, weekday, sessionTimes, placeHoursShort,
     // 1.9.0: place pills (WIDEBED green, other locations amber, Off-site blue) and each day's stops list
-    placePill(label) { return label === MAIN_PLACE ? 'pill green' : label === OFFSITE ? 'pill blue' : 'pill amber'; },
+    stopWord,
+    visitCount(x) { return x.stops.filter(s => s.checkIn).length; },
+    placePill(label) { return label === BETWEEN ? 'pill grey' : label === MAIN_PLACE ? 'pill green' : label === OFFSITE ? 'pill blue' : 'pill amber'; },
     stopsOpen(id) { return this.openStops.includes(id); },
     toggleStops(id) { this.openStops = this.stopsOpen(id) ? this.openStops.filter(x => x !== id) : [...this.openStops, id]; },
     deptName(r) { return ROLE_LABEL[r] || r || ''; },
@@ -985,9 +988,7 @@ export default {
       this.exporting = true; this.error = '';
       try {
         const XLSX = await loadXlsxLib();
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, reportSheet(this.report, XLSX, generatedStamp()), 'Sheet1');
-        XLSX.writeFile(wb, `Attendance ${this.from} to ${this.to}.xlsx`);
+        download(`Attendance ${this.from} to ${this.to}.xlsx`, attendanceFile(this.report, XLSX, generatedStamp()), XLSX_MIME);
       } catch (e) { this.error = friendlyError(e, 'export to Excel'); }
       this.exporting = false;
     }
@@ -1104,13 +1105,14 @@ export default {
 .at-table .at-day td { font-size: 13px; padding-top: 6px; padding-bottom: 6px; }
 .at-pairs { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .at-pair { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.at-pair:has(.at-stops) { display: flex; width: 100%; }   /* an opened visit list gets the whole column */
 .at-pair .pill { font-size: 11px; }
 .at-place { flex-basis: 100%; color: var(--muted); font-size: 11px; line-height: 1.3; }
 .at-place .link { font-size: 11px; }
 .at-hours { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
 .at-hours .pill { font-size: 11px; }
 .at-stops-btn { font: inherit; font-size: 11px; color: var(--blue); background: none; border: 0; padding: 2px 4px; cursor: pointer; }
-.at-stops { flex-basis: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 3px 10px; font-size: 11px; line-height: 1.4;
+.at-stops { flex-basis: 100%; display: grid; grid-template-columns: auto auto minmax(90px, 1fr) auto; gap: 3px 10px; font-size: 11px; line-height: 1.4;
   background: var(--bg); border-radius: 8px; padding: 6px 10px; margin-top: 2px; }
 .at-stops .num { text-align: right; }
 .at-fix-ck { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; margin-bottom: 12px; }

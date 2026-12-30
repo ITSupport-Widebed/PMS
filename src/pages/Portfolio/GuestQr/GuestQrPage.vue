@@ -279,7 +279,10 @@ export default {
     },
     // 'Generate 3 codes', 'Print 1 card'; without a number when there are none
     count(verb, list, word) { const n = list.length; return n ? `${verb} ${n} ${word}${n === 1 ? '' : 's'}` : `${verb} ${word}s`; },
-    print(units) { this.toPrint = units.map(u => ({ property: this.property.name, unit: u.unitCode, code: this.page.codes[u.id] })); },
+    print(units) {
+      const p = this.page, wifi = id => !!(p.unitPriv[id]?.wpw || p.priv.wpw || p.unitInfo[id]?.en?.wifi || p.info.en?.wifi);
+      this.toPrint = units.map(u => ({ property: this.property.name, unit: u.unitCode, code: p.codes[u.id], wifi: wifi(u.id) }));
+    },
     png() { downloadPng(this.code, `${this.property.name} ${this.unit.unitCode}`); },
     async copy() { try { await navigator.clipboard.writeText(guestLink(this.code)); toast.ok('Link copied.'); } catch { toast.error('Could not copy. Select the link and copy it by hand.'); } },
     textOf(k) { return (this.scope ? this.page.unitInfo[this.unitId] : this.page.info)?.[this.lang]?.[k] || ''; },

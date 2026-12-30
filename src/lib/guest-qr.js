@@ -41,13 +41,19 @@ export function downloadPng(code, name) {
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const PER_PAGE = 4;
-// cards = [{ property, unit, code }]: the A4 pages, four cards on each. PrintDialog.vue shows this document and prints it:
+// cards = [{ property, unit, code, wifi }]; wifi = guests find Wi-Fi details behind it, so the card says so first. The A4 pages, four cards on each. PrintDialog.vue shows this document and prints it:
 // on screen the pages are grey-backed sheets made to fit the window (--fit, set by the dialog); on paper only the cards.
 export function cardsHtml(cards) {
-  const card = c => `<section><div><h1>${esc(c.property)}</h1><p>${esc(c.unit)}</p></div>${qrSvg(c.code)}<div><p><b>Scan for songs, movies, stay info and help</b></p><small>${esc(guestLink(c.code))}</small></div></section>`;
+  const rings = `<svg class="r" viewBox="0 0 240 240" aria-hidden="true">${Array.from({ length: 11 }, (_, i) => `<circle cx="120" cy="120" r="${10 + i * 10}"/>`).join('')}</svg>`;
+  const words = c => (c.wifi ? ['Scan for Wi-Fi', 'Imbas untuk Wi-Fi', '扫码获取 Wi-Fi'] : ['Scan for your stay info', 'Imbas untuk maklumat penginapan', '扫码查看入住信息']);
+  const card = c => { const [en, ms, zh] = words(c); return `<section><header>${rings}<img src="/logo-mark.png" alt="Widebed"><div><h1>${esc(c.property)}</h1><p>${esc(c.unit)}</p></div></header>${qrSvg(c.code)}<footer><h2>${en}</h2><p>${ms}<br><span lang="zh">${zh}</span></p><p class="m">${c.wifi ? 'Stay info, transport, songs, movies and help' : 'Transport, songs, movies and help'}</p><small>${esc(guestLink(c.code))}</small></footer></section>`; };
   const pages = Array.from({ length: Math.ceil(cards.length / PER_PAGE) }, (_, i) => `<main>${cards.slice(i * PER_PAGE, (i + 1) * PER_PAGE).map(card).join('')}</main>`);
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Guest QR</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;font-family:Inter,"Segoe UI",sans-serif;color:#1B2330}
     main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8mm;align-content:start}main+main{break-before:page}
-    section{height:128mm;border:.3mm solid #C9CED6;border-radius:5mm;padding:8mm;text-align:center;break-inside:avoid;display:flex;flex-direction:column;justify-content:space-between}h1{font-size:17pt;margin:0;line-height:1.15;overflow-wrap:anywhere}p{margin:1mm 0 0;font-size:11pt;text-wrap:balance}svg{width:62mm;height:62mm;margin:auto}small{font-size:8.5pt;overflow-wrap:anywhere}
+    section{height:128mm;border:.3mm solid #C9CED6;border-radius:5mm;overflow:hidden;text-align:center;break-inside:avoid;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    header{position:relative;overflow:hidden;display:flex;align-items:center;gap:4mm;min-height:27mm;padding:4mm 6mm;background:#4B1528;color:#fff;text-align:left}header img{position:relative;flex:none;width:16mm;height:16mm;padding:1mm;border-radius:50%;background:#fff}header div{position:relative;min-width:0}
+    .r{position:absolute;right:-22mm;bottom:-26mm;width:64mm;height:64mm;fill:none;stroke:#E9B9A6;stroke-opacity:.4}
+    h1{font-size:15pt;margin:0;line-height:1.15;overflow-wrap:anywhere}h2{margin:0;font-size:17pt;line-height:1.15;color:#4B1528}p{margin:.8mm 0 0;font-size:10.5pt;line-height:1.3;text-wrap:balance}header p{font-size:13pt;color:#F0C9B8}.m{font-size:9pt;color:#64565B}
+    section>svg{flex:none;width:58mm;height:58mm;margin:auto}footer{padding:0 6mm 5mm}small{display:block;margin-top:1mm;font-size:7.5pt;color:#64565B;overflow-wrap:anywhere}
     @media screen{body{background:#E5E7EB;padding:8mm;width:226mm;zoom:var(--fit,.6)}main{width:210mm;height:297mm;padding:12mm;background:#fff;box-shadow:0 1mm 4mm rgba(0,0,0,.18)}main+main{margin-top:8mm}}</style>${pages.join('')}</html>`;
 }

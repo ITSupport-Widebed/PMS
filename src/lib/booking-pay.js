@@ -11,12 +11,13 @@ export const payMonth = p => (MONTH_KEY.test(p?.forMonth || '') ? p.forMonth : S
 // months: [{ m, paid, due }] (paid = that month's own Checked payments, due = rent + that month's charges)
 // returns the same rows plus carryIn, carryOut, have (paid + carryIn) and status ('paid' | 'part' | 'unpaid').
 // A month with nothing due passes everything on. The last month's carryOut is what was paid over the whole stay.
-export function withCarry(months) {
+// 31 Dec 2026: carryOn false (a booking's carryForward tick is off) keeps what is paid over a month on that month.
+export function withCarry(months, carryOn = true) {
   let carry = 0;
   return months.map(x => {
     const carryIn = carry, have = Math.round((x.paid + carryIn) * 1000) / 1000;
     const out = x.due > 0 ? Math.max(0, have - x.due) : have;
-    carry = Math.round(out * 1000) / 1000;
+    carry = carryOn ? Math.round(out * 1000) / 1000 : 0;
     const status = x.due > 0 ? (have >= x.due - 0.005 ? 'paid' : have > 0 ? 'part' : 'unpaid') : (x.paid > 0 ? 'paid' : 'unpaid');
     return { ...x, carryIn, carryOut: carry, have, status };
   });

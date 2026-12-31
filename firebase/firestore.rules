@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.96, 31 Dec 2026 (Khairul): a booking's rental, monthlyRent and carryForward change only with the bookingAmount tick
+//   (Awaiting payment bookings excepted; monthlyRent may drop to 0 when a stay becomes short). See amountKept().
 // Draft 1.95, 31 Dec 2026 (Crane): Unit Inspections (unitInspections and its log, unitDefects, unitInspectionPhotos) with the unitInspection
 //   tick, own properties only. Procurement Full, Operations Base. Nothing is deleted; a Director cancels with a reason.
 // Draft 1.94, 30 Dec 2026 (Crane): attendance: Visit Out. The last visit (checkins.c<n>) may get outAt, outLat, outLng,
@@ -1523,6 +1525,11 @@ service cloud.firestore {
         return !('customFees' in d) || (d.customFees is map && d.customFees.size() <= 30);
       }
       function customFeesKept() { return !changed().hasAny(['customFees']) || customFeesOk(); }
+      // Draft 1.96: Change amount
+      function amountKept() {
+        return !changed().hasAny(['rental', 'monthlyRent', 'carryForward']) || od().get('status', '') == 'pending'
+          || (!changed().hasAny(['rental', 'carryForward']) && nd().monthlyRent == 0) || can('bookingAmount.view');
+      }
       // Draft 1.01: offlineBookings/{id}.invoiceTerms = { text, savedAt, savedByUid, savedByName, fromDefault }
       function invoiceTermsOk(t) {
         return t is map && t.keys().hasOnly(['text', 'savedAt', 'savedByUid', 'savedByName', 'fromDefault'])
@@ -1557,7 +1564,7 @@ service cloud.firestore {
         && changed().hasOnly(['ezeeReservationNo', 'updatedAt', 'updatedBy']);
       // Operations edit any booking's details (Portfolio > Bookings > open a booking); who, source and the inquiry link stay as they were.
       allow update: if can('bookings.edit') && !changed().hasAny(['createdBy', 'createdAt', 'source', 'inquiryId', 'bookingNo', 'tenantId', 'propertyId', 'unitId', 'earlyTermination', 'invoiceTerms'])
-        && customFeesKept();   // Draft 1.02
+        && customFeesKept() && amountKept();   // Drafts 1.02, 1.96
       // Draft 1.85: Swap unit
       allow update: if changed().hasOnly(['unitId', 'unitCode', 'updatedAt', 'updatedBy']) && od().get('status', '') != 'cancelled'
         && unitIn(od().propertyId) && can('bookings.edit');

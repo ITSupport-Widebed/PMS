@@ -49,6 +49,9 @@ export const PAGES = [
   // 20 Nov 2026 (Khairul): end a stay early (Portfolio > Bookings > open a booking > Early termination). No page of its own.
   { key: 'earlyTermination', label: 'Early termination (end a stay early)', group: 'Portfolio', to: [], editOnly: true },
   { key: 'termUndo',          label: 'Undo early termination', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Bookings' },
+  // 31 Dec 2026 (Khairul): the booking popup's three-dot menu > Change amount. No role has it to start; also needs Bookings Full.
+  // KEEP IN STEP WITH amountKept() on offlineBookings in firestore.rules (Draft 1.96).
+  { key: 'bookingAmount',     label: 'Change booking amount',  group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Bookings' },
   { key: 'rentalForm',        label: 'Rental Submission Form', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Bookings' },
   // 23 Nov 2026 (Khairul): Portfolio > Bookings > gear > Booking settings (invoice header, T&Cs, bank details). Opens with Edit only.
   // KEEP IN STEP WITH config/invoiceDefaults in firestore.rules (Draft 1.01).
@@ -149,6 +152,7 @@ export const ROW_HELP = {
   placeDelete: 'Needs Properties Full, and an Accounting page for the history check.',
   ownerDelete: 'Needs Owners Full, Credentials, and an Accounting page for the history check.',
   termUndo: 'Restore the original check-out. Needs Bookings Full.',
+  bookingAmount: 'Change a booking\'s rent or total rental. Needs Bookings Full.',
   rentalForm: 'Fill in and print the form for an agent booking.',
   stateFolders: 'Each state\'s Drive folder. Base: see. Full: change.',
   branchDelete: 'Delete a branch with no properties. Needs Branch Management Full.',
@@ -195,7 +199,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
   'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'unitInspection', 'tenantRequests', 'qcInspection', 'mailDesign', 'housekeeping', 'aircon', 'roles', 'brandLogos',
-  'finalApproval', 'kpiManage', 'cohQuestions', 'feesRates', 'placeDelete', 'ownerDelete', 'termUndo', 'rentalForm', 'stateFolders', 'branchDelete', 'leadDelete', 'leadAssign',
+  'finalApproval', 'kpiManage', 'cohQuestions', 'feesRates', 'placeDelete', 'ownerDelete', 'termUndo', 'bookingAmount', 'rentalForm', 'stateFolders', 'branchDelete', 'leadDelete', 'leadAssign',
   'agentDelete', 'airconDelete', 'unitQr', 'statementRecall', 'payUndo', 'claimApprove', 'newBooking', 'staffAccounts', 'auditLog'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));

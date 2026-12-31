@@ -18,6 +18,10 @@ export async function guestCall(action, body = {}) {
 // Fix VITE_GUEST_URL (Vercel) BEFORE printing: a printed code can't follow a later change of address. In dev: the hostel app's `npm run dev`.
 export const GUEST_URL = (import.meta.env.VITE_GUEST_URL || (import.meta.env.DEV ? 'http://localhost:5180' : '')).replace(/\/$/, '');
 export const guestLink = code => `${GUEST_URL}/g/${code}`;
+// Pictures of the shop and the ads: kept by api/guest.js, shown by the hostel app. A new one is shown from memory
+const fresh = new Map();
+export const imageUrl = id => fresh.get(id) || `${GUEST_URL}/api/guest?image=${id}`;
+export async function keepImage(propertyId, data) { const { id } = await guestCall('image', { propertyId, data }); fresh.set(id, data); return id; }
 export const isTestAddress = () => /^https?:\/\/(localhost|127\.|192\.168\.|10\.)/.test(GUEST_URL);
 
 const make = code => QRCode.create(guestLink(code), { errorCorrectionLevel: 'M' }).modules;

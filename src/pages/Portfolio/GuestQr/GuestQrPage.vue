@@ -108,6 +108,9 @@
         </section>
         </template>
 
+        <ShopTab v-else-if="tab === 'shop'" :shop="shop" :property-id="propertyId" />
+        <AdsTab v-else-if="tab === 'ads'" :ads="ads" :property-id="propertyId" :shop-on="shop.on" />
+
         <template v-else>
           <p class="help gq-shared">One list for every property: a change here shows in all of them.</p>
           <div class="gq-find" v-if="media.length"><Icon name="search" /><input class="input" type="search" v-model="find" aria-label="Search songs and movies" placeholder="Search by title or category"></div>
@@ -154,21 +157,23 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import MediaDialog from './MediaDialog.vue';
 import PrintDialog from './PrintDialog.vue';
 import WifiDialog from './WifiDialog.vue';
+import ShopTab from './ShopTab.vue';
+import AdsTab from './AdsTab.vue';
 import { loadProperties, loadUnits, friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { GUEST_URL, guestCall, guestLink, isTestAddress, qrSvg, downloadPng } from '@/lib/guest-qr.js';
-import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, cleanContacts, phoneDigits, contactsProblem } from '@/lib/guest-page.js';
+import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, cleanContacts, phoneDigits, contactsProblem, cleanShop, shopProblem, cleanAds, adsProblem } from '@/lib/guest-page.js';
 
 const leaveMsg = { title: 'Leave without saving?', message: 'Your changes to this guest page will be lost.', confirmText: 'Leave', danger: true };
-const TABS = [{ key: 'qr', label: 'QR code' }, { key: 'info', label: 'Property info', short: 'Info' }, { key: 'langs', label: 'Languages' }, { key: 'contacts', label: 'Contacts' }, { key: 'media', label: 'Songs and movies', short: 'Media' }];
+const TABS = [{ key: 'qr', label: 'QR code' }, { key: 'info', label: 'Property info', short: 'Info' }, { key: 'langs', label: 'Languages' }, { key: 'contacts', label: 'Contacts' }, { key: 'media', label: 'Songs and movies', short: 'Media' }, { key: 'shop', label: 'Shop' }, { key: 'ads', label: 'Ads' }];
 // In pairs, as the two columns show them: the two with a help line stand side by side, so the boxes line up
 const FIELDS = ['welcome', 'times', 'place', 'bus', 'wifi', 'rules'].map(k => INFO.find(f => f.key === k));
-const same = p => JSON.stringify(cleanPage(p)), sameNumbers = c => JSON.stringify(cleanContacts(c));
+const same = p => JSON.stringify(cleanPage(p)), sameNumbers = c => JSON.stringify(cleanContacts(c)), sameShop = s => JSON.stringify(cleanShop(s)), sameAds = a => JSON.stringify(cleanAds(a));
 
 export default {
-  components: { PropertyPicker, OptionPicker, MediaDialog, PrintDialog, WifiDialog },
-  data: () => ({ properties: [], units: [], propertyId: '', unitId: '', page: null, savedAs: '', tab: 'qr', scope: '', lang: 'en', loading: true, busy: '', error: '', again: 0, previewReady: false, guestUrl: GUEST_URL, dialog: null, find: '', ticked: [], toPrint: null, wifiOpen: false, phoneOpen: false, media: [], place: {}, mediaRev: 0, mediaSavedAs: '[]', numbers: cleanContacts(), numbersRev: 0, numbersSavedAs: sameNumbers(), numbersFor: 'own',
+  components: { PropertyPicker, OptionPicker, MediaDialog, PrintDialog, WifiDialog, ShopTab, AdsTab },
+  data: () => ({ properties: [], units: [], propertyId: '', unitId: '', page: null, savedAs: '', tab: 'qr', scope: '', lang: 'en', loading: true, busy: '', error: '', again: 0, previewReady: false, guestUrl: GUEST_URL, dialog: null, find: '', ticked: [], toPrint: null, wifiOpen: false, phoneOpen: false, media: [], place: {}, mediaRev: 0, mediaSavedAs: '[]', numbers: cleanContacts(), numbersRev: 0, numbersSavedAs: sameNumbers(), numbersFor: 'own', shop: cleanShop(), shopRev: 0, shopSavedAs: sameShop(), ads: cleanAds(), adsRev: 0, adsSavedAs: sameAds(),
     tabs: TABS, langs: LANGS, infoFields: FIELDS, privateFields: PRIVATE, contacts: CONTACTS, mediaTypes: MEDIA, max: MAX, testAddress: isTestAddress() }),
   computed: {
     property() { return this.properties.find(p => p.id === this.propertyId) || {}; },
@@ -188,9 +193,11 @@ export default {
     // The numbers in the boxes: this property's own, or the ones for all
     editing() { return this.numbersFor === 'all' ? this.numbers : this.page.contacts; },
     numbersDirty() { return !!this.page && sameNumbers(this.numbers) !== this.numbersSavedAs; },
-    dirty() { return this.pageDirty || this.mediaDirty || this.numbersDirty; },
+    dirty() { return this.pageDirty || this.mediaDirty || this.numbersDirty || this.shopDirty || this.adsDirty; },
+    shopDirty() { return !!this.page && sameShop(this.shop) !== this.shopSavedAs; },
+    adsDirty() { return !!this.page && sameAds(this.ads) !== this.adsSavedAs; },
     // As text, so the watcher below fires only on a real change; null while no unit is open
-    preview() { return this.page && this.unit ? JSON.stringify({ type: 'guest-preview', key: `${this.unitId}:${this.again}`, page: { ...cleanPage(this.page), media: cleanMedia(this.media), sharedContacts: cleanContacts(this.numbers) }, unitId: this.unitId, unit: this.unit.unitCode, property: this.property.name }) : null; }
+    preview() { return this.page && this.unit ? JSON.stringify({ type: 'guest-preview', key: `${this.unitId}:${this.again}`, show: ['shop', 'ads'].includes(this.tab) ? this.tab : '', page: { ...cleanPage(this.page), media: cleanMedia(this.media), sharedContacts: cleanContacts(this.numbers), shop: cleanShop(this.shop), ads: cleanAds(this.ads) }, unitId: this.unitId, unit: this.unit.unitCode, property: this.property.name }) : null; }
   },
   watch: { preview() { this.sendPreview(); }, phoneOn(on) { if (!on) { this.previewReady = false; this.phoneOpen = false; } } },
   async created() {
@@ -214,15 +221,17 @@ export default {
     async open(id, unitId = '') {
       this.loading = true; this.error = ''; this.propertyId = id; this.page = null; this.place = {}; this.units = []; this.scope = ''; this.lang = 'en'; this.find = ''; this.ticked = [];
       try {
-        const [units, { page, shared, contacts, place }] = await Promise.all([loadUnits(id), guestCall('load', { propertyId: id })]);
+        const [units, { page, shared, contacts, shop, ads, place }] = await Promise.all([loadUnits(id), guestCall('load', { propertyId: id })]);
         if (this.propertyId !== id) return;   // another property was picked meanwhile
-        this.units = units; this.unitId = (units.find(u => u.id === unitId) || units[0])?.id || ''; this.takeMedia(shared); this.takeNumbers(contacts); this.place = place; this.take(page);
+        this.units = units; this.unitId = (units.find(u => u.id === unitId) || units[0])?.id || ''; this.takeMedia(shared); this.takeNumbers(contacts); this.takeShop(shop); this.takeAds(ads); this.place = place; this.take(page);
       } catch (e) { if (this.propertyId === id) this.error = friendlyError(e, 'open this guest page'); }
       if (this.propertyId === id) this.loading = false;
     },
     take(page) { this.page = { ...blankPage(), ...page }; this.savedAs = same(this.page); },
     takeMedia({ media, rev }) { this.media = media; this.mediaRev = rev; this.mediaSavedAs = JSON.stringify(media); },
     takeNumbers({ contacts, rev }) { this.numbers = contacts; this.numbersRev = rev; this.numbersSavedAs = sameNumbers(contacts); },
+    takeShop({ shop, rev }) { this.shop = shop; this.shopRev = rev; this.shopSavedAs = sameShop(shop); },
+    takeAds({ ads, rev }) { this.ads = ads; this.adsRev = rev; this.adsSavedAs = sameAds(ads); },
     async pickProperty(id) {
       if (id === this.propertyId || (this.dirty && !(await askConfirm(leaveMsg)))) return;
       await this.open(id);
@@ -232,11 +241,14 @@ export default {
         const problem = contactsProblem(cleanContacts(list));
         if (problem) { this.tab = 'contacts'; this.numbersFor = who; toast.error(problem); return; }
       }
+      for (const [tab, problem] of [['shop', this.shopDirty && shopProblem(cleanShop(this.shop))], ['ads', this.adsDirty && adsProblem(cleanAds(this.ads))]]) if (problem) { this.tab = tab; toast.error(problem); return; }
       this.busy = 'save'; this.error = '';
       try {
         if (this.pageDirty) await this.savePage();
         if (this.mediaDirty) await this.saveMedia();
         if (this.numbersDirty) await this.saveNumbers();
+        if (this.shopDirty) await this.saveShop();
+        if (this.adsDirty) await this.saveAds();
         toast.ok('Saved. Guests see it within a minute.');
       } catch (e) { this.error = e.message; }
       this.busy = '';
@@ -254,6 +266,14 @@ export default {
     async saveNumbers() {
       const sent = sameNumbers(this.numbers), { contacts } = await guestCall('saveContacts', { propertyId: this.propertyId, rev: this.numbersRev, contacts: JSON.parse(sent) });
       if (sameNumbers(this.numbers) === sent) this.takeNumbers(contacts); else { this.numbersRev = contacts.rev; this.numbersSavedAs = sent; }
+    },
+    async saveShop() {
+      const sent = sameShop(this.shop), { shop } = await guestCall('saveShop', { propertyId: this.propertyId, rev: this.shopRev, shop: JSON.parse(sent) });
+      if (sameShop(this.shop) === sent) this.takeShop(shop); else { this.shopRev = shop.rev; this.shopSavedAs = sent; }
+    },
+    async saveAds() {
+      const sent = sameAds(this.ads), { ads } = await guestCall('saveAds', { propertyId: this.propertyId, rev: this.adsRev, ads: JSON.parse(sent) });
+      if (sameAds(this.ads) === sent) this.takeAds(ads); else { this.adsRev = ads.rev; this.adsSavedAs = sent; }
     },
     async makeCodes(unitIds, replace = false) {
       this.busy = 'codes'; this.error = '';

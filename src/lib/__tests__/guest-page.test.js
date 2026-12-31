@@ -1,7 +1,7 @@
 // Portfolio > Guest QR: lib/guest-page.js and api/guest.js against a small in-memory Firestore.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
-import { cleanMedia, youtubeId, phoneDigits, newCode, CODE_OK, cleanPage, canGuestPage } from '../guest-page.js';
+import { cleanMedia, youtubeId, phoneDigits, newCode, CODE_OK, cleanPage, canGuestPage, cleanShop, shopProblem, cleanAds, adsProblem, senOf } from '../guest-page.js';
 import { navFor } from '../../nav.js';
 
 describe('guest-page', () => {
@@ -25,6 +25,18 @@ describe('guest-page', () => {
   it('keeps a known category for its own list, else Others', () => {
     const media = [['songs', 'party'], ['songs', 'action'], ['movies', 'action'], ['movies', undefined]].map(([type, cat], i) => ({ id: `aqz-KE-bpK${i}`, type, cat }));
     expect(cleanMedia(media).map(m => m.cat)).toEqual(['party', 'other', 'action', 'other']);
+  });
+  it('reads prices, and drops products and pictures that are not right', () => {
+    expect(['25', 'RM 39.9', '1,200.50', ' 0.05 '].map(senOf)).toEqual([2500, 3990, 120050, 5]); for (const v of ['', 'abc', '-1', '1.234', null]) expect(senOf(v)).toBeNaN();
+    const img = 'a'.repeat(20), s = cleanShop({ on: 1, no: ' 012 ', items: [{ id: 'item1', name: ' Mug ', price: 2500, opts: ['S', 'S', ''], img, x: 1 }, { id: 'item2', name: 'Free', price: 0 }, { id: '../x', name: 'A', price: 1 }, null] });
+    expect(s).toEqual({ on: false, no: '012', items: [{ id: 'item1', name: 'Mug', price: 2500, about: '', opts: ['S'], img, out: false }] });
+    expect(shopProblem({ on: true, no: '' })).toBeTruthy(); expect(shopProblem({ on: false, no: 'ask' })).toBeTruthy(); expect(shopProblem({ on: true, no: '012-345 6789' })).toBe(''); expect(shopProblem(cleanShop())).toBe('');
+  });
+  it('keeps the times of the ads in their limits and only safe links', () => {
+    const img = 'b'.repeat(20), slide = go => ({ id: 'slide1', img, name: 'A', go });
+    expect(cleanAds()).toEqual({ on: false, secs: 10, skip: 5, slides: [] }); expect(cleanAds({ secs: 999, skip: 999 })).toMatchObject({ secs: 60, skip: 60 }); expect(cleanAds({ secs: 1, skip: -4 })).toMatchObject({ secs: 3, skip: 0 });
+    expect(cleanAds({ slides: ['shop', 'https://a.com/x', 'http://a.com', 'javascript:alert(1)', ''].map(slide) }).slides.map(s => s.go)).toEqual(['shop', 'https://a.com/x', '', '', '']);
+    expect(cleanAds({ slides: [{ id: 'slide1', img: '../x' }] }).slides).toEqual([]); expect(adsProblem({ on: true, slides: [] })).toBeTruthy(); expect(adsProblem({ on: false, slides: [] })).toBe('');
   });
   it('lets the check-in guide people in, never the AI Agent', () => {
     expect(canGuestPage({ role: 'operations', perms: [] })).toBe(true); expect(canGuestPage({ role: 'marketing', perms: null })).toBe(true);
@@ -119,6 +131,19 @@ describe('api/guest', () => {
     expect((await call({ action: 'load', propertyId: 'p2' }, 'dir')).shared).toEqual({ media, rev: 1 });
     expect((await call({ action: 'saveMedia', propertyId: 'p1', rev: 0, media: [] }, 'ops')).status).toBe(412);
     expect(docs['guestShared/media'].media).toEqual(media); expect(docs['guestPages/p1']).toBeUndefined();
+  });
+  it('keeps one shop and one set of ads, with their pictures', async () => {
+    const jpg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5]).toString('base64'), image = (data, as = 'ops') => call({ action: 'image', propertyId: 'p1', data }, as);
+    expect((await image(jpg, 'it')).status).toBe(403); for (const bad of ['', 'data:text/html;base64,PGI+', 'data:image/jpeg;base64,PHN2Zz4=', null]) expect((await image(bad)).status).toBe(400);
+    const { id: img } = await image(jpg), { id: two } = await image(jpg); expect(img).toMatch(/^[0-9a-f]{20}$/); expect(docs[`guestImages/${img}`]).toMatchObject({ type: 'image/jpeg', by: 'ops' });
+    const shop = { on: true, no: '012-345 6789', items: [{ id: 'item1', name: 'Mug', price: 2500, about: '', opts: [], img, out: false }] }, save = (o, rev = 0, as = 'ops') => call({ action: 'saveShop', propertyId: 'p1', rev, shop: { ...shop, ...o } }, as);
+    expect((await save({ no: '' })).status).toBe(400); expect((await save({}, 0, 'it')).status).toBe(403); expect((await save({})).shop).toEqual({ shop, rev: 1 }); expect((await save({})).status).toBe(412);
+    const ads = { on: true, secs: 10, skip: 5, slides: [{ id: 'slide1', img: two, name: 'Promo', go: 'shop' }] }, saveAds = (o, rev) => call({ action: 'saveAds', propertyId: 'p1', rev, ads: { ...ads, ...o } }, 'ops');
+    expect((await saveAds({ slides: [] }, 0)).status).toBe(400); expect((await saveAds({}, 0)).ads).toEqual({ ads, rev: 1 });
+    const other = await call({ action: 'load', propertyId: 'p2' }, 'dir'); expect(other.shop).toEqual({ shop, rev: 1 }); expect(other.ads).toEqual({ ads, rev: 1 });
+    await save({ no: '013-345 6789' }, 1); expect(docs[`guestImages/${img}`].data).toBeTruthy();
+    await save({ items: [] }, 2); expect(docs[`guestImages/${img}`].data).toBeUndefined(); expect(docs[`guestImages/${two}`].data).toBeTruthy();   // the picture of a deleted product is emptied
+    expect((await saveAds({ on: false }, 1)).ads.ads.on).toBe(false);
   });
   it('refuses a unit of another property', async () => { expect((await call({ action: 'codes', propertyId: 'p1', unitIds: ['x1'] }, 'dir')).status).toBe(400); });
   it('does not overwrite someone else\'s save', async () => {

@@ -32,19 +32,20 @@
           <div><span>Cleaning</span><p>{{ r.typeLabel }}<small v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></small></p></div>
           <div><span>Housekeeper</span><p :class="{ 'hk-soft': !r.assignedName }">{{ r.assignedName || 'Not assigned' }}</p></div>
           <div class="hk-rc-end">
-            <div><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span><small>{{ sourceText(r) }}</small>
+            <div><span class="pill" :class="statusOf(r).color">{{ statusOf(r).short }}</span><small>{{ sourceText(r) }}</small><small v-if="cameIn(r)">Came in {{ cameIn(r) }}</small>
               <small v-if="r.tenantReview" class="hk-stars" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</small></div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
           </div>
           <!-- 3 Dec 2026 (Khairul): phones show this short card instead of the labelled columns above -->
           <div class="hk-m mc">
             <div class="mc-body">
-              <div class="mc-top"><span class="mc-title">{{ `${r.unitCode} · ${dayLabel(r.date)}` }}</span><span class="mc-tags"><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span></span></div>
+              <div class="mc-top"><span class="mc-title">{{ `${r.unitCode} · ${dayLabel(r.date)}` }}</span><span class="mc-tags"><span class="pill" :class="statusOf(r).color">{{ statusOf(r).short }}</span></span></div>
               <div class="mc-sub">{{ [r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : ''), r.propertyName].filter(Boolean).join(' · ') }}</div>
               <div class="mc-sub">{{ [r.tenantName || '—', r.phone].filter(Boolean).join(' · ') }}</div>
               <div class="mc-sub">{{ `${r.typeLabel} · ${r.assignedName || 'Not assigned'}` }}</div>
               <div class="mc-sub" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div>
               <div class="mc-sub hk-soft">{{ sourceText(r) }}</div>
+              <div class="mc-sub hk-soft" v-if="cameIn(r)">Came in {{ cameIn(r) }}</div>
               <div class="mc-sub hk-stars" v-if="r.tenantReview" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</div>
             </div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
@@ -64,8 +65,9 @@
             <td><b>{{ r.unitCode }}</b><div class="small hk-soft">{{ r.propertyName }}</div></td>
             <td>{{ r.tenantName }}<div class="small hk-soft" v-if="r.phone">{{ r.phone }}</div></td>
             <td>{{ r.typeLabel }}<div class="small hk-soft" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div><div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
-            <td><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span>
+            <td><span class="pill" :class="statusOf(r).color">{{ statusOf(r).short }}</span>
               <div class="small hk-soft">{{ sourceText(r) }}</div>
+              <div class="small hk-soft" v-if="cameIn(r)">Came in {{ cameIn(r) }}</div>
               <div class="small hk-stars" v-if="r.tenantReview" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
             <td class="hk-go-cell"><button type="button" class="hk-go" @click.stop="openReview(r)" :aria-label="(OPEN.includes(r.status) ? 'Review ' : 'View ') + r.unitCode + ', ' + dayLabel(r.date)">&rsaquo;</button></td>
@@ -83,8 +85,9 @@
             <h2 id="hkRvTitle">{{ rv.r.unitCode }}</h2>
             <!-- 8 Dec 2026 (Khairul, layout A): a done cleaning has its day and time up here instead of the grey box -->
             <div class="hk-soft">{{ rv.r.status === 'done' ? [rv.r.propertyName, dayLabel(rv.r.date), rv.r.slotLabel + (rv.r.slotTime ? ' ' + rv.r.slotTime : '')].filter(Boolean).join(' · ') : rv.r.propertyName }}</div>
+            <div class="hk-soft">{{ [cameIn(rv.r, true) && 'Came in ' + cameIn(rv.r, true), sourceText(rv.r)].filter(Boolean).join(' · ') }}</div>
           </div>
-          <span class="pill" :class="STATUS[rv.r.status]?.color">{{ STATUS[rv.r.status]?.label }}</span>
+          <span class="pill" :class="statusOf(rv.r).color">{{ statusOf(rv.r).label }}</span>
           <button type="button" class="icon-btn" aria-label="Close" @click="rv = null">&times;</button>
         </div>
         <div class="notice error" v-show="rv.error">{{ rv.error }}</div>
@@ -132,7 +135,7 @@
             <DriveFiles kind="cleaning-photos" :record-id="rv.r.id" :label="`${rv.r.unitCode} ${rv.r.date}`" readonly /></div>
         </div>
 
-        <template v-if="OPEN.includes(rv.r.status) && !rv.rejecting">
+        <template v-if="OPEN.includes(rv.r.status) && !rv.rejecting && !rv.suggesting && !waitingTenant(rv.r)">
           <div class="notice warn" v-if="online(rv.r) && rv.payStatus && rv.payStatus !== 'Checked'">Finance has not checked this {{ wayOf(rv.r) }} payment yet. You can still assign the cleaning.</div>
           <div class="notice warn" v-if="rv.r.source === 'portal' && online(rv.r) && !rv.r.offlinePaymentId">The tenant pays by {{ wayOf(rv.r) }} on the tenant portal after you assign a housekeeper.</div>
           <div class="notice warn" v-if="rv.full">{{ rv.full }}</div>
@@ -147,6 +150,21 @@
               <div class="small hk-soft">{{ rv.rosterLoading ? 'Checking the roster…' : dutyNote }}</div></div>
           </div>
         </template>
+        <!-- 31 Dec 2026 (Khairul): Suggest another day. The request keeps its day until the tenant replies on the portal. -->
+        <template v-if="rv.suggesting">
+          <h3 class="hk-rv-h">Suggest another day</h3>
+          <div class="hk-rv-form">
+            <FormField id="hkRvSDate" label="New day" type="date" v-model="rv.sDate" :min="today" req />
+            <div class="field"><label id="hkRvSSlot">Time slot</label><OptionPicker v-model="rv.sSlot" :options="slotOptions" label="Time slot" aria-labelledby="hkRvSSlot" /></div>
+            <div class="field wide"><label for="hkRvSNote">Message to the tenant (optional)</label><input class="input" id="hkRvSNote" v-model="rv.sNote" maxlength="300" placeholder="e.g. No housekeeper is free on that day"></div>
+          </div>
+          <p class="small hk-soft">The request stays on {{ dayLabel(rv.r.date) }} until the tenant accepts.</p>
+        </template>
+        <div class="hk-suggest" v-if="waitingTenant(rv.r)">
+          <b>Suggested: {{ dayLabel(rv.r.suggest.date) }}, {{ rv.r.suggest.slotLabel }}</b>
+          <p v-if="rv.r.suggest.note">{{ rv.r.suggest.note }}</p>
+          <small class="hk-soft">Waiting for the tenant to reply on the tenant portal. You will be notified.</small>
+        </div>
         <div class="field" v-if="rv.rejecting"><label class="req" for="hkRvWhy">Reason (the tenant sees it)</label>
           <textarea class="input" id="hkRvWhy" v-model="rv.reason" maxlength="300" style="height:80px" placeholder="e.g. No housekeeper free that day, please pick another day"></textarea>
           <div class="small hk-soft" v-if="paidQr(rv.r)">The tenant already paid, so they will be asked to pick another day.</div></div>
@@ -170,11 +188,20 @@
             <span class="hk-soft small" v-if="blocker">{{ blocker }}</span>
             <button type="button" class="btn btn-primary" :disabled="busy || !!blocker" @click="done()">Mark done</button>
           </template>
+          <template v-else-if="rv.suggesting">
+            <button type="button" class="btn hk-left" @click="rv.suggesting = false; rv.error = ''">Back</button>
+            <button type="button" class="btn btn-primary" :disabled="busy" @click="suggest()">Send to tenant</button>
+          </template>
+          <template v-else-if="waitingTenant(rv.r)">
+            <button type="button" class="btn" :disabled="busy" @click="withdraw()">Withdraw suggestion</button>
+            <button type="button" class="btn" @click="rv = null">Close</button>
+          </template>
           <template v-else>
             <button type="button" class="btn btn-danger hk-left" v-if="rv.r.status === 'pending'" @click="rv.rejecting = true">Reject</button>
             <button type="button" class="btn hk-left" v-if="rv.r.status === 'assigned'" :disabled="busy" @click="close('cancelled')">Cancel cleaning</button>
             <button type="button" class="btn" v-if="rv.r.status === 'assigned'" @click="rv.doneMode = true">Mark done</button>
             <button type="button" class="btn" v-if="!OPEN.includes(rv.r.status)" @click="rv = null">Close</button>
+            <button type="button" class="btn" v-if="rv.r.status === 'pending' && rv.r.source === 'portal'" @click="openSuggest()">Suggest another day</button>
             <button type="button" class="btn btn-primary" v-if="OPEN.includes(rv.r.status)" :disabled="busy" @click="assign()">{{ rv.r.status === 'assigned' ? 'Save changes' : 'Assign' }}</button>
           </template>
         </div>
@@ -239,7 +266,7 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
 import { askConfirm } from '@/lib/confirm.js';
-import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText } from '@/lib/cleaning.js';
+import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText, waitingTenant, suggestDay, withdrawSuggestion } from '@/lib/cleaning.js';
 import { emptyAnswer, reportFrom, needsPhoto } from '@/lib/hk-checklist.js';
 import HkReportForm from './HkReportForm.vue';
 import HkReport from './HkReport.vue';
@@ -326,6 +353,38 @@ export default {
   mounted() { this.loadPayStats(); },
   methods: {
     dayLabel,
+    waitingTenant,
+    statusOf(r) {
+      if (waitingTenant(r)) return { label: 'Waiting for tenant', short: 'Waiting for tenant', color: 'blue' };
+      return { label: STATUS[r.status]?.label || r.status, short: STATUS[r.status]?.short || r.status, color: STATUS[r.status]?.color };
+    },
+    // 31 Dec 2026 (Khairul): when the request was made (Malaysia time); the year only in the popup
+    cameIn(r, year) {
+      const t = r.createdAt, d = t?.toDate ? t.toDate() : t ? new Date(t) : null;
+      return d && !isNaN(d) ? d.toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit' }) : '';
+    },
+    openSuggest() { Object.assign(this.rv, { suggesting: true, sDate: '', sSlot: this.rv.r.slotId, sNote: '', error: '' }); },
+    async suggest() {
+      const v = this.rv; v.error = '';
+      this.busy = true;
+      try {
+        // A full session: ask first, as when assigning
+        if (v.sDate && v.sSlot) {
+          if (!this.rosterCache[v.sDate]) { const r = await loadRoster([v.sDate]); this.rosterCache = { ...this.rosterCache, [v.sDate]: r[v.sDate] || [] }; }
+          const full = this.fullText(v.r.propertyId, v.sDate, v.sSlot, v.r.id);
+          if (full && !(await askConfirm({ title: 'This session is full', message: full + ' Suggest it anyway?', confirmText: 'Suggest anyway' }))) { this.busy = false; return; }
+        }
+        await suggestDay(v.r, { date: v.sDate, slotId: v.sSlot, note: v.sNote }, this.cfg, me);
+        toast('Sent to the tenant portal'); this.rv = null;
+      } catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'suggest the day'); }
+      this.busy = false;
+    },
+    async withdraw() {
+      const v = this.rv; v.error = ''; this.busy = true;
+      try { await withdrawSuggestion(v.r, me); toast('Suggestion withdrawn'); this.rv = null; }
+      catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'withdraw the suggestion'); }
+      this.busy = false;
+    },
     // 7 Dec 2026: 'bank' (bank transfer on the tenant portal) works like 'qr': paid after a housekeeper is assigned, checked on Offline Payments
     online: r => r.payMethod === 'qr' || r.payMethod === 'bank',
     wayOf: r => (r.payMethod === 'bank' ? 'bank transfer' : 'QR'),
@@ -390,7 +449,7 @@ export default {
       if (this.rv) this.rv.rosterLoading = false;
     },
     openReview(r) {
-      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', answer: emptyAnswer(), unitPhotos: 0, error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '', pics: [], picAt: null, picsLoading: false, picsError: '' };
+      this.rv = { suggesting: false, sDate: '', sSlot: '', sNote: '', r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', answer: emptyAnswer(), unitPhotos: 0, error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '', pics: [], picAt: null, picsLoading: false, picsError: '' };
       this.loadDay(r.date);
       this.loadPayStatus(r);
       this.loadReviewPics(r);
@@ -534,6 +593,9 @@ export default {
 .hk-notes { white-space: pre-line; overflow-wrap: anywhere; max-width: 280px; }
 .hk-rv { max-width: 640px; }
 .hk-rv-check { margin-bottom: 14px; }
+.hk-suggest { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--head, #f6f7f9); font-size: 14px; }
+.hk-suggest p { margin: 4px 0; overflow-wrap: anywhere; }
+.hk-suggest small { display: block; margin-top: 4px; }
 /* Add a request (2 Dec 2026) */
 .hk-add { max-width: 820px; }
 .hk-add .hk-add-first { border-top: 0; padding-top: 0; margin-top: 4px; }

@@ -3,7 +3,7 @@
 //   guestPages/{propertyId}  what staff set (written only by api/guest.js):
 //     langs ['en', ...]                                       English is always on
 //     info { <lang>: { welcome, place, wifi, times, bus, rules } }   unitInfo { <unitId>: { <lang>: {...} } }   a unit's own text wins, field by field
-//     priv { wpw, note }   unitPriv { <unitId>: {...} }       wpw = the Wi-Fi password, shown to everyone who scans the unit's code (31 Dec 2026); note = for staff, never sent to guests
+//     priv { wpw, note }   unitPriv { <unitId>: {...} }       the Wi-Fi password and a note (parking); everyone who scans the unit's code sees them (31 Dec 2026)
 //     codes { <unitId>: code }   rev (goes up on every save)  updatedBy, updatedByName, updatedAt
 //   guestShared/media        { media [{ id, type 'songs' | 'movies', cat, title }], rev, updatedBy, updatedByName, updatedAt }
 //     the songs and movies, one list for every property. id = the YouTube video id, cat = a key in CATS
@@ -19,7 +19,7 @@ export const INFO = [
   { key: 'welcome', label: 'Welcome message' }, { key: 'place', label: 'About the property', help: 'One per line, such as Gym: Level 8, 7:00 am to 10:00 pm. Guests see each line with its own icon.' }, { key: 'wifi', label: 'Wi-Fi' }, { key: 'times', label: 'Check-in and check-out' },
   { key: 'bus', label: 'Transport', help: 'One per line: train, bus, shuttle, taxi or parking.' }, { key: 'rules', label: 'House rules' }
 ];
-export const PRIVATE = [{ key: 'wpw', label: 'Wi-Fi password' }, { key: 'note', label: 'Note for the unit (staff only)' }];
+export const PRIVATE = [{ key: 'wpw', label: 'Wi-Fi password' }, { key: 'note', label: 'Note for the unit, such as parking' }];
 export const CONTACTS = [{ key: 'cs', label: 'Customer service' }, { key: 'bus', label: 'Transport' }, { key: 'fo', label: 'Front office' }];
 export const MEDIA = [{ key: 'songs', label: 'Songs' }, { key: 'movies', label: 'Movies' }];
 // The category of a link, in the order guests see them. The hostel app has the translated names: add a new key there too (its guest-page.js and guest-words.js).

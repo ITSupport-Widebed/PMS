@@ -79,8 +79,8 @@
             <p class="help" v-if="!place.hasPhoto || !hasPin"><router-link :to="`/Portfolio/properties?property=${propertyId}`">Open the property</router-link> to add {{ [!place.hasPhoto && 'a building photo', !hasPin && 'its spot on the map'].filter(Boolean).join(' and ') }}.</p>
           </section>
           <section class="card">
-            <h2>Wi-Fi password</h2>
-            <p class="help">Everyone who scans the code sees the password in Stay info, without signing in. The note is not shown to guests.</p>
+            <h2>Wi-Fi password and parking</h2>
+            <p class="help">Everyone who scans the code sees these in Stay info, without signing in. Same text in every language.</p>
             <div class="gq-fields"><div class="field" v-for="f in privateFields" :key="f.key"><label :for="'gq-' + f.key">{{ f.label }}</label>
               <input class="input" :id="'gq-' + f.key" autocomplete="off" :maxlength="max.priv" :value="privOf(f.key)" :placeholder="scope ? page.priv[f.key] || '' : ''" @input="setPriv(f.key, $event.target.value)"></div></div>
           </section>

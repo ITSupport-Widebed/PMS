@@ -388,7 +388,7 @@ export default {
 
 <style scoped>
 .ux { padding-bottom: 0; display: flex; flex-direction: column; }
-.ux-head { position: sticky; top: var(--topbar-h, 60px); z-index: 6; background: var(--bg); margin: -20px -16px 14px; padding: 10px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
+.ux-head { position: sticky; top: var(--topbar-h, 60px); z-index: 4; background: var(--bg); margin: -20px -16px 14px; padding: 10px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
 .ux-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ux-back { flex: none; width: 44px; height: 44px; margin-left: -10px; display: grid; place-items: center; color: var(--accent); }
 .ux-name { min-width: 0; } .ux-name h1 { margin: 0; font-size: 1.25rem; line-height: 1.25; }
@@ -426,11 +426,23 @@ small { font-weight: 500; color: var(--muted); } .soon { color: var(--amber); } 
 .ux-side dl div { display: flex; justify-content: space-between; gap: 12px; } .ux-side dt { color: var(--muted); } .ux-side dd { margin: 0; font-weight: 600; text-align: right; }
 .ux-side li b { display: block; font-weight: 600; overflow-wrap: anywhere; } .ux-side li span { color: var(--muted); font-size: .8125rem; }
 .ux-fixdue { margin: 12px 0 0; } .ux-cancel { color: var(--danger); }
-.ux-foot { position: sticky; bottom: 0; z-index: 5; margin: 0 -16px; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--border); display: grid; gap: 10px; }
+.ux-foot { position: sticky; bottom: 0; z-index: 4; margin: 0 -16px; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--border); display: grid; gap: 10px; }
 .ux-foot .field { margin: 0; } .ux-foot .btn { width: 100%; min-height: 50px; font-size: .9375rem; }
 .ux-wait { text-align: center; color: var(--text-2); font-weight: 600; padding: 8px 0; }
 @media (min-width: 1025px) {
   .ux-cols { grid-template-columns: minmax(0, 1fr) 320px; }
   .ux-foot { justify-items: end; } .ux-foot > * { width: min(100%, 460px); }
+}
+@media (max-width: 600px) {
+  .ux-head { margin-bottom: 10px; padding: 5px 16px 0; gap: 0; }
+  .ux-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+}
+</style>
+
+<style>
+/* Phone: one unit is one job, so the tab bar steps aside. The top bar stays, like every page. The back arrow returns to the list. */
+@media (max-width: 600px) {
+  body:has(.content.ux) .app .tabbar { display: none; }
+  body:has(.content.ux) .app .main { padding-bottom: 0; }
 }
 </style>

@@ -13,6 +13,7 @@ vi.mock('firebase/firestore', () => ({
 
 const L = await import('../leave.js');
 const A = await import('../attendance.js');
+const E = await import('../attendance-export.js');
 const cfg = { ...A.DEFAULT_CFG };   // Mon–Fri
 // 2026-12-21 Mon … 2026-12-27 Sun; 25 Dec (Fri) is a holiday except for 'u2'
 const holidays = { '2026-12-25': { name: 'Christmas Day', exceptUids: ['u2'] } };
@@ -149,7 +150,7 @@ describe('Attendance report with leave', () => {
   it('the totals and the Excel sheet carry the Leave column', () => {
     expect(A.reportTotals(report).leave).toBe(2.5);
     const XLSX = { utils: { encode_cell: ({ r, c }) => `${c}:${r}`, encode_col: c => `C${c}`, encode_range: () => 'A1' } };
-    const ws = A.reportSheet(report, XLSX, 'now');
+    const ws = E.payrollSheet(report, XLSX, 'now').ws;
     const headers = Object.values(ws).filter(c => c && c.t === 's').map(c => c.v);
     expect(headers).toContain('Leave Days');
     expect(headers).toContain('Leave (Annual)');

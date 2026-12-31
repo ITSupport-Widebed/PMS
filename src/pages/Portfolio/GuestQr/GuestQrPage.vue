@@ -79,8 +79,8 @@
             <p class="help" v-if="!place.hasPhoto || !hasPin"><router-link :to="`/Portfolio/properties?property=${propertyId}`">Open the property</router-link> to add {{ [!place.hasPhoto && 'a building photo', !hasPin && 'its spot on the map'].filter(Boolean).join(' and ') }}.</p>
           </section>
           <section class="card">
-            <h2>Only after sign-in</h2>
-            <p class="help">Shown under My stay when the tenant signs in with their tenant portal login, from check-in day to check-out day. Same text in every language.</p>
+            <h2>Wi-Fi password and parking</h2>
+            <p class="help">Everyone who scans the code sees these in Stay info, without signing in. Same text in every language.</p>
             <div class="gq-fields"><div class="field" v-for="f in privateFields" :key="f.key"><label :for="'gq-' + f.key">{{ f.label }}</label>
               <input class="input" :id="'gq-' + f.key" autocomplete="off" :maxlength="max.priv" :value="privOf(f.key)" :placeholder="scope ? page.priv[f.key] || '' : ''" @input="setPriv(f.key, $event.target.value)"></div></div>
           </section>
@@ -132,7 +132,7 @@
       <aside class="gq-see card" :class="{ open: phoneOpen }" v-if="phoneOn" aria-label="What guests see" v-esc="() => showPhone(false)">
         <div class="gq-see-head">
           <button type="button" class="gq-ico gq-back" ref="back" title="Back to editing" aria-label="Back to editing" @click="showPhone(false)"><Icon name="back" /></button>
-          <div><h2>What guests see</h2><p class="help" v-if="guestUrl && !previewReady">Opens when the hostel app answers.</p><p class="help" v-else-if="guestUrl">{{ dirty ? 'With your unsaved changes.' : 'What is live now.' }} Sign in works without a login here.</p></div>
+          <div><h2>What guests see</h2><p class="help" v-if="guestUrl && !previewReady">Opens when the hostel app answers.</p><p class="help" v-else-if="guestUrl">{{ dirty ? 'With your unsaved changes.' : 'What is live now.' }} My stay opens the tenant portal.</p></div>
           <button type="button" class="gq-ico" :disabled="!previewReady" title="Scan again" aria-label="Scan again" @click="again++"><Icon name="redo" /></button>
         </div>
         <div class="gq-phone"><div><iframe v-if="guestUrl" ref="phone" :src="guestUrl + '/preview'" title="What guests see" allow="autoplay; encrypted-media; fullscreen"></iframe><p v-else>The hostel app's address is not set yet.</p></div></div>
@@ -434,7 +434,7 @@ export default {
 .gq-see-head h2, .gq-see-head p { margin: 0; line-height: 1.3; }
 .gq-see-head .gq-ico { flex: none; background: var(--chip); }
 .gq-phone { box-sizing: border-box; width: calc(390px * var(--k) + 12px); padding: 6px; border-radius: 1.875rem; background: #111820; }
-.gq-phone > div { width: calc(390px * var(--k)); height: calc(844px * var(--k)); overflow: hidden; border-radius: 1.5rem; background: #FAF6F3; }
+.gq-phone > div { width: calc(390px * var(--k)); height: calc(844px * var(--k)); overflow: clip; border-radius: 1.5rem; background: #FAF6F3; }
 .gq-phone iframe { display: block; width: 390px; height: 844px; border: 0; transform: scale(var(--k)); transform-origin: 0 0; }
 .gq-phone p { margin: 0; padding: 45% 1.5rem; color: #1F1418; text-align: center; }
 /* Laptop windows are not tall enough for the whole phone at full size */

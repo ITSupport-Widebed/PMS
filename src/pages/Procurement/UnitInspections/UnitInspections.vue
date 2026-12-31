@@ -1,7 +1,7 @@
 <template>
   <main class="content ui">
     <!-- Stays in view while the units scroll -->
-    <header class="ui-head">
+    <header class="ui-head" ref="head" :class="{ up: headUp }">
       <div class="ui-title">
         <h1>Unit Inspections</h1>
         <div class="ui-seg" role="group" aria-label="View">
@@ -38,7 +38,7 @@
       </ul>
 
       <!-- Not class="table": lib/card-tables.js would turn it into cards on a phone, and this one keeps its frozen headings -->
-      <div class="ui-scroll card" v-else tabindex="0" role="region" aria-label="Unit inspections table">
+      <div class="ui-scroll card" v-else @scroll.passive="fold" tabindex="0" role="region" aria-label="Unit inspections table">
         <table class="ui-table">
           <thead><tr>
             <th scope="col" class="c-no">No</th><th scope="col" class="c-unit">Unit</th><th scope="col">Type</th><th scope="col">Inspected</th><th scope="col">Defects</th><th scope="col" class="wide">Remarks</th>
@@ -82,7 +82,7 @@ export default {
   data() {
     const k = kept();
     return { properties: [], propertyId: '', units: [], inspections: null, defects: null, unitsReady: false, error: '', search: '', exporting: false,
-      filter: FILTERS.some(([id]) => id === k.filter) ? k.filter : 'all', view: k.view || 'list', day: today() };
+      filter: FILTERS.some(([id]) => id === k.filter) ? k.filter : 'all', view: k.view || 'list', day: today(), headUp: false, y: 0 };
   },
   computed: {
     offline() { return pwa.offline; },
@@ -99,6 +99,14 @@ export default {
     // List: most urgent first. Table: unit order, like the paper one.
     shown() { const l = this.found.filter(r => inFilter(r, this.filter)); return this.view === 'list' ? byUrgency(l) : l; }
   },
+  mounted() {
+    // What scrolls is a box around the page on some screens and the window on others
+    let el = this.$el.parentElement;
+    while (el && !(/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight >= el.clientHeight)) el = el.parentElement;
+    this.scroller = el && el !== document.documentElement ? el : window;
+    this.scroller.addEventListener('scroll', this.onScroll, { passive: true });
+  },
+  beforeUnmount() { this.scroller?.removeEventListener('scroll', this.onScroll); },
   async created() {
     import('./UnitInspection.vue').catch(() => {});   // fetched now, so opening a unit works with no connection
     try {
@@ -109,6 +117,19 @@ export default {
     } catch (e) { this.error = friendlyError(e, 'load your properties'); }
   },
   methods: {
+    // Phone: only the filter buttons stay while scrolling down; scrolling up a little brings the whole heading back
+    onScroll() {
+      const y = Math.max(0, this.scroller === window ? window.scrollY : this.scroller.scrollTop);
+      if (Math.abs(y - this.y) < 8) return;
+      if (y < 120) this.headUp = false; else this.headUp = y < this.y;
+      this.y = y;
+    },
+    // Phone, table view: the first scroll inside the table also moves the heading away, so the table gets the room
+    fold(e) {
+      if (e.target.scrollTop < 10 || window.innerWidth > 600) return;
+      const el = this.scroller === window ? document.documentElement : this.scroller;
+      if (el.scrollTop < el.scrollHeight - el.clientHeight - 2) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    },
     linkOf(r) { return { path: `${UI_PATH}/${r.id}`, query: { p: this.propertyId } }; },
     keep() { try { sessionStorage.setItem(KEEP, JSON.stringify({ filter: this.filter, view: this.view })); } catch (_) { /* no browser storage */ } },
     setView(v) { this.view = v; this.keep(); },
@@ -143,7 +164,7 @@ export default {
 </script>
 
 <style scoped>
-.ui-head { position: sticky; top: var(--topbar-h, 60px); z-index: 6; background: var(--bg); display: grid; gap: 10px; margin: -20px -16px 14px; padding: 16px 16px 10px; border-bottom: 1px solid var(--border); }
+.ui-head { position: sticky; top: var(--topbar-h, 60px); z-index: 4; background: var(--bg); display: grid; gap: 10px; margin: -20px -16px 14px; padding: 16px 16px 10px; border-bottom: 1px solid var(--border); }
 .ui-title { display: flex; align-items: center; gap: 12px; }
 .ui-title h1 { margin: 0; font-size: 1.375rem; margin-right: auto; }
 .ui-seg { display: flex; padding: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
@@ -176,6 +197,7 @@ export default {
 .ui-table thead .c-no, .ui-table thead .c-unit { z-index: 3; }
 .ui-table .c-unit a { color: var(--accent); font-weight: 600; display: block; }
 .ui-table .wide { min-width: 200px; }
+.ui-table .pill { white-space: nowrap; }
 .ui-table small { display: block; color: var(--muted); font-size: .75rem; }
 @media (max-width: 600px) {
   .ui-find { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -183,6 +205,17 @@ export default {
   .ui-export { display: none; }
   .ui-table .c-no { display: none; }
   .ui-table .c-unit { left: 0; }
-  .ui-scroll { max-height: calc(100dvh - 318px - env(safe-area-inset-bottom, 0px)); }
+  .ui { padding-bottom: 12px; }
+  /* Title 44 + gap 8 + search 44 + gap 8 slide away under the top bar; the filter row (54) stays */
+  .ui-head { top: calc(var(--topbar-h, 60px) - 104px); gap: 8px; padding: 8px 16px; transition: top .2s; }
+  .ui-head.up { top: var(--topbar-h, 60px); }
+  .ui-title { height: 44px; } .ui-find { height: 44px; }
+  .ui-list a { min-height: 54px; padding: 7px 14px; gap: 8px; }
+  .ui-main { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
+  .ui-main b { flex: none; } .ui-type { margin-right: auto; }
+  .ui-next { margin: 0; font-size: .8125rem; text-align: right; }
+  .ui-due { font-size: .75rem; }
+  .ui-scroll { max-height: calc(100dvh - 202px - env(safe-area-inset-bottom, 0px)); }
 }
+@media (prefers-reduced-motion: reduce) { .ui-head { transition: none; } }
 </style>

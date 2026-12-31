@@ -6,7 +6,7 @@
       <PicField ref="pic" tall :img="slide?.img" :property-id="propertyId" hint="JPG or PNG. Best upright, 1080 x 1920, like a phone story." />
       <span class="gs-bad" v-if="errors.img" role="alert">{{ errors.img }}</span>
       <div class="field"><label for="sdName">Name</label><input class="input" id="sdName" ref="name" v-model="f.name" :maxlength="max.name" placeholder="e.g. Raya promotion" :aria-invalid="!!errors.name || null"><span class="gs-bad" v-if="errors.name" role="alert">{{ errors.name }}</span><span class="help" v-else>Guests don't see it. Screen readers read it out.</span></div>
-      <div class="field"><label>Button on the picture</label><OptionPicker v-model="f.go" :options="ways" label="Button on the picture" /></div>
+      <div class="field"><label>Button on the picture</label><OptionPicker v-model="f.go" :options="ways" label="Button on the picture" /><span class="gs-bad" v-if="f.go === 'shop' && shopClosed" role="status">Guests don't see this button yet: {{ shopClosed }}. Fix it in the Shop tab.</span></div>
       <div class="field" v-if="f.go === 'web'"><label for="sdUrl">Web address</label><input class="input" id="sdUrl" ref="url" v-model="f.url" :maxlength="max.link" placeholder="https://…" :aria-invalid="!!errors.url || null"><span class="gs-bad" v-if="errors.url" role="alert">{{ errors.url }}</span></div>
       <div class="notice error" v-if="errors.all" role="alert">{{ errors.all }}</div>
       <div class="modal-foot"><button type="button" class="btn" @click="$emit('close')">Cancel</button><button class="btn btn-primary" :disabled="busy">{{ busy ? 'Adding the picture…' : slide ? 'Update' : 'Add' }}</button></div>
@@ -20,7 +20,7 @@ import PicField from './PicField.vue';
 import { MAX, webLink } from '@/lib/guest-page.js';
 export default {
   components: { OptionPicker, PicField },
-  props: { slide: { type: Object, default: null }, propertyId: { type: String, required: true } },
+  props: { slide: { type: Object, default: null }, propertyId: { type: String, required: true }, shopClosed: { type: String, default: '' } },
   emits: ['close', 'done'],
   data() {
     const go = this.slide?.go || '', web = go && go !== 'shop';

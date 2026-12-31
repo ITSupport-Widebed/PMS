@@ -11,6 +11,11 @@
         <span>{{ busy ? 'Preparing…' : label }}</span>
         <input type="file" accept="image/*" capture="environment" hidden :disabled="busy" @change="pick">
       </label>
+      <label class="cam-add" :class="{ off: busy }" v-if="upload && modelValue.length < max">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+        <span>Upload photo</span>
+        <input type="file" accept="image/*" multiple hidden :disabled="busy" @change="pick($event, true)">
+      </label>
     </div>
     <span class="cam-err" v-if="error">{{ error }}</span>
     <PhotoViewer :images="modelValue" v-model="at" />
@@ -20,28 +25,35 @@
 <script>
 // Photos taken at the moment (inventory handovers, returns, counts). On a phone the button opens the camera straight away
 // (capture="environment"), so an old picture from the gallery isn't the default. Shrunk in the browser (lib/image-shrink.js);
+// `upload` adds a second button for pictures already on the phone or computer (Unit Inspections); those are marked "uploaded",
+// because the time is when they were added, not when they were taken.
 // v-model holds [{ data, w, h, size, takenAt }] until the page saves them.
 import { shrinkImage } from '@/lib/image-shrink.js';
 import PhotoViewer from '@/components/PhotoViewer.vue';
 
 export default {
-  props: { modelValue: { type: Array, required: true }, max: { type: Number, default: 4 }, label: { type: String, default: 'Take photo' }, required: { type: Boolean, default: false } },
+  props: { modelValue: { type: Array, required: true }, max: { type: Number, default: 4 }, label: { type: String, default: 'Take photo' }, required: { type: Boolean, default: false }, upload: { type: Boolean, default: false } },
   components: { PhotoViewer },
   emits: ['update:modelValue'],
   data() { return { busy: false, error: '', at: null }; },
   methods: {
-    async pick(e) {
-      const f = e.target.files?.[0]; e.target.value = '';
-      if (!f) return;
+    async pick(e, uploaded = false) {
+      const files = [...(e.target.files || [])]; e.target.value = '';
+      if (!files.length) return;
       this.busy = true; this.error = '';
-      try {
-        const p = await shrinkImage(f);
-        p.takenAt = new Date().toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: false });
-        this.$emit('update:modelValue', [...this.modelValue, p]);
-      } catch (err) { this.error = err.message; }
+      const room = this.max - this.modelValue.length, added = [];
+      if (files.length > room) this.error = `Only ${this.max} photos fit here. The rest were not added.`;
+      for (const f of files.slice(0, room)) {
+        try {
+          const p = await shrinkImage(f);
+          p.takenAt = new Date().toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: false }) + (uploaded ? ' uploaded' : '');
+          added.push(p);
+        } catch (err) { this.error = err.message; }
+      }
+      if (added.length) this.$emit('update:modelValue', [...this.modelValue, ...added]);
       this.busy = false;
     },
-    remove(i) { const out = [...this.modelValue]; out.splice(i, 1); this.at = null; this.$emit('update:modelValue', out); }
+    remove(i) { const out = [...this.modelValue]; out.splice(i, 1); this.at = null; this.error = ''; this.$emit('update:modelValue', out); }
   }
 };
 </script>

@@ -1,7 +1,7 @@
 // Portfolio > Guest QR: lib/guest-page.js and api/guest.js against a small in-memory Firestore.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
-import { cleanMedia, youtubeId, phoneDigits, newCode, CODE_OK, cleanPage, canGuestPage, cleanShop, shopProblem, cleanAds, adsProblem, senOf } from '../guest-page.js';
+import { cleanMedia, youtubeId, phoneDigits, newCode, CODE_OK, cleanPage, canGuestPage, cleanShop, shopProblem, shopClosed, cleanAds, adsProblem, senOf } from '../guest-page.js';
 import { navFor } from '../../nav.js';
 
 describe('guest-page', () => {
@@ -31,6 +31,8 @@ describe('guest-page', () => {
     const img = 'a'.repeat(20), s = cleanShop({ on: 1, no: ' 012 ', items: [{ id: 'item1', name: ' Mug ', price: 2500, opts: ['S', 'S', ''], img, x: 1 }, { id: 'item2', name: 'Free', price: 0 }, { id: '../x', name: 'A', price: 1 }, null] });
     expect(s).toEqual({ on: false, no: '012', items: [{ id: 'item1', name: 'Mug', price: 2500, about: '', opts: ['S'], img, out: false }] });
     expect(shopProblem({ on: true, no: '' })).toBeTruthy(); expect(shopProblem({ on: false, no: 'ask' })).toBeTruthy(); expect(shopProblem({ on: true, no: '012-345 6789' })).toBe(''); expect(shopProblem(cleanShop())).toBe('');
+    const item = { id: 'abcdefgh', name: 'Mug', price: 2500 }, open = { on: true, no: '012-345 6789', items: [item] };
+    expect(shopClosed(open)).toBe(''); expect(shopClosed({ ...open, on: false })).toMatch(/off/); expect(shopClosed({ ...open, no: '' })).toMatch(/number/); expect(shopClosed({ ...open, items: [] })).toMatch(/products/);
   });
   it('keeps the times of the ads in their limits and only safe links', () => {
     const img = 'b'.repeat(20), slide = go => ({ id: 'slide1', img, name: 'A', go });

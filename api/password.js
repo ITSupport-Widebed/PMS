@@ -9,6 +9,7 @@
 // PMS_SITE_URL is optional: the address the link opens; without it, the address the request came to.
 import { createSign, createHash } from 'node:crypto';
 import { strongPassword } from './login-guard.js';
+import { cleaningMail } from './_cleaning-mail.js';
 
 export const MAX_MAIL = 5, MAIL_WINDOW_MS = 3600e3;
 const HK_DOMAIN = 'housekeeping.widebed.com';   // same as lib/housekeeping.js: no mailbox there
@@ -108,7 +109,7 @@ async function mailScript(to, mail) {
   let j;
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, signal: AbortSignal.timeout(20000),
-      body: JSON.stringify({ action: 'portalMail', key: process.env.DRIVE_SCRIPT_KEY || '', to, ...mail, image: { type: 'image/png', data: LOGO } }) });
+      body: JSON.stringify({ action: 'portalMail', key: process.env.DRIVE_SCRIPT_KEY || '', to, ...mail, ...(mail.html.includes('cid:logo') ? { image: { type: 'image/png', data: LOGO } } : {}) }) });
     j = await r.json();
   } catch (e) { console.error('[password mail]', e.message); throw new HttpError(502, 'Could not send the email. Please try again.'); }
   if (!j.ok) { console.error('[password mail]', j.error); throw new HttpError(502, 'Could not send the email. Please try again.'); }
@@ -156,6 +157,7 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const out = body.action === 'send' ? await send(req, body) : body.action === 'set' ? await set(body)
+      : body.action === 'cleaningMail' ? await cleaningMail(req, body, { key: serviceKey(), apiKey: apiKey(), fsCall, mailScript, HttpError })
       : (() => { throw new HttpError(400, 'Unknown action.'); })();
     res.status(200).json(out);
   } catch (e) {

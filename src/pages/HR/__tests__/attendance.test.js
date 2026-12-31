@@ -11,6 +11,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 
 const A = await import('../attendance.js');
+const E = await import('../attendance-export.js');
 const ts = (key, time) => ({ toMillis: () => A.atMy(key, time) });
 const me = { user: { uid: 'hr1' }, name: 'Hana (HR)' };
 
@@ -202,7 +203,7 @@ describe('daily report (payroll layout)', () => {
   });
   it('puts a Status column in the Excel sheet', async () => {
     const XLSX = (await import('xlsx-js-style')).default;
-    const ws = A.reportSheet(rep, XLSX, 'now');
+    const ws = E.payrollSheet(rep, XLSX, 'now').ws;
     expect(Object.values(ws).some(c => c && c.v === 'Status')).toBe(true);
   });
 });
@@ -355,7 +356,7 @@ describe('locations (Draft 0.61)', () => {
     expect(A.placeText({ clockIn: t }, 'In')).toBe('');                                                       // added by HR: nothing known
     expect(A.placeText({ clockIn: t, clockInInArea: true }, 'Out')).toBe('');                                 // not clocked out yet
   });
-  it('the Excel sheet has a Location column beside each time', () => {
+  it('the payroll sheet has a Location column beside each time', () => {
     const staff = [{ uid: 'a', name: 'Aisyah', role: 'operations' }];
     const records = [{ uid: 'a', name: 'Aisyah', role: 'operations', date: '2026-11-10', clockIn: t, clockOut: ts('2026-11-10', '18:00'), workedMinutes: 540,
       clockInInArea: true, clockInPlace: 'WIDEBED', clockOutInArea: false, clockOutPlace: 'Jalan Ampang, Kuala Lumpur', clockOutLat: 3.16, clockOutLng: 101.71, late: false, status: 'present' }];
@@ -364,11 +365,11 @@ describe('locations (Draft 0.61)', () => {
     expect(pair.inPlace).toBe('WIDEBED');
     expect(pair.outPlace).toBe('Off-site: Jalan Ampang, Kuala Lumpur');
     const enc = ({ r, c }) => String.fromCharCode(65 + c) + (r + 1);
-    const ws = A.reportSheet(rep, { utils: { encode_cell: enc, encode_col: c => String.fromCharCode(65 + c), encode_range: x => `${enc(x.s)}:${enc(x.e)}` } }, 'now');
-    expect([ws.E4.v, ws.F4.v, ws.G4.v, ws.H4.v, ws.I4.v, ws.J4.v]).toEqual(['Punch Time:', 'Result', 'Location', 'Punch Time:', 'Result', 'Location']);
+    const ws = E.payrollSheet(rep, { utils: { encode_cell: enc, encode_col: c => String.fromCharCode(65 + c) } }, 'now').ws;
+    expect('EFGHIJ'.split('').map(c => ws[`${c}4`].v)).toEqual(['Punch Time', 'Result', 'Location', 'Punch Time', 'Result', 'Location']);
     // 26 Nov 2026: Leave Days sits between Absent Days and Status
-    expect([ws.K3.v, ws.L3.v, ws.M3.v, ws.N3.v, ws.O3.v]).toEqual(['Work Duration (Minutes)', 'Late for (Minutes)', 'Absent Days', 'Leave Days', 'Status']);
-    expect([ws.E7.v, ws.G7.v, ws.H7.v, ws.J7.v, ws.K7.v]).toEqual(['09:00', 'WIDEBED', '18:00', 'Off-site: Jalan Ampang, Kuala Lumpur', 540]);
+    expect('KLMNO'.split('').map(c => ws[`${c}3`].v)).toEqual(['Work Duration (Minutes)', 'Late for (Minutes)', 'Absent Days', 'Leave Days', 'Status']);
+    expect(['E', 'G', 'H', 'J', 'K'].map(c => ws[`${c}7`].v)).toEqual(['09:00', 'WIDEBED', '18:00', 'OFF-SITE: JALAN AMPANG', 540]);
     expect(ws.J7.l.Target).toBe('https://www.google.com/maps?q=3.16,101.71');
     expect(ws.G7.l).toBeUndefined();
   });

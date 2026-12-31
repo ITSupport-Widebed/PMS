@@ -54,11 +54,26 @@ describe('Attendance Excel file', () => {
     expect(rows[1][5]).toBeCloseTo(9 / 24); expect(rows[1][7]).toBeCloseTo(9 / 24);
     expect([rows[2][7], rows[2][13]]).toEqual(['', '']);   // no hours without a clock-out
   });
-  it('Visits: one line each, with the real end or what ended it', () => {
-    const rows = E.visitRows(report);
-    expect(rows.map(r => [r[3], r[4], r[6], Math.round(r[9] * 1440), r[10]])).toEqual([
-      [1, 'Saikong Kitchen', 'Delivering linen', 90, 'Visit out'], [2, 'NOVO', '', 120, 'Next visit'], [3, 'WIDEBED', '', 180, 'Clock out'], [1, 'NOVO', '', 0, 'Not ended']]);
-    expect(rows[0][8]).toBeCloseTo(12.5 / 24);
+  it('Timeline: every step of the day in order, how long each lasted, and the day total at the clock-out', () => {
+    const rows = E.timelineRows(report), min = v => (v === '' ? '' : Math.round(v * 1440));
+    const day = rows.filter(r => r[0] === rows.find(x => x[4] === 'Visit out')[0] && r[1] === 'Aina');
+    expect(day.map(r => [min(r[3]), r[4], r[5], r[6], min(r[7]), min(r[8])])).toEqual([
+      [540, 'Clock in', 'WIDEBED', '', 120, ''],
+      [660, 'Visit in', 'Off-site: Saikong Kitchen', 'Delivering linen', 90, ''],
+      [750, 'Visit out', 'Between visits', '', 30, ''],
+      [780, 'Visit in', 'NOVO', '', 120, ''],
+      [900, 'Visit in', 'WIDEBED', '', 180, ''],
+      [1080, 'Clock out', 'WIDEBED', '', '', 540]]);
+    expect(day[1][9]).toBe('Saikong Kitchen, G-23A, United Point Mall');
+  });
+  it('Timeline: a forgotten clock-out says so and leaves the last step without a length', () => {
+    const wed = E.timelineRows(report).filter(r => r[4] === 'No clock-out' || r[5] === 'NOVO').slice(-2);
+    expect(wed.map(r => [r[4], r[7], r[8]])).toEqual([['Visit in', '', ''], ['No clock-out', '', '']]);
+  });
+  it('Timeline: two clock-ins in a day keep both, with one day total', () => {
+    const recs = [rec('a', MON, '09:00', '12:00'), rec('a', MON, '14:00', '18:00', { id: `a_${MON}_s2`, session: 2 })];
+    const two = A.dailyReport({ records: recs, staff: [], holidays: {}, cfg: A.DEFAULT_CFG, from: MON, to: MON, today: TUE, firstDay: MON, deptLabel: x => x });
+    expect(E.timelineRows(two).map(r => [r[4], r[8] === '' ? '' : Math.round(r[8] * 1440)])).toEqual([['Clock in', ''], ['Clock out', ''], ['Clock in', ''], ['Clock out', 420]]);
   });
   it('Summary matches the page totals', () => {
     const rows = E.summaryRows(report), t = A.reportTotals(report), sum = i => col(rows, i).reduce((a, b) => a + b, 0);
@@ -68,20 +83,32 @@ describe('Attendance Excel file', () => {
   it('writes a file that opens again: four sheets, filters, frozen headings, real dates', () => {
     const bytes = E.attendanceFile(report, XLSX, 'now');
     const wb = XLSX.read(bytes, { type: 'array', cellNF: true, cellFormula: true });
-    expect(wb.SheetNames).toEqual(['Summary', 'Daily', 'Visits', 'Payroll']);
+    expect(wb.SheetNames).toEqual(['Summary', 'Daily', 'Timeline', 'Payroll']);
     expect(wb.Sheets.Daily['!merges'] || []).toEqual([]);
     expect(wb.Sheets.Daily['!autofilter'].ref).toBe('A1:P13');
     expect(wb.Sheets.Daily.A2.w).toBe('07 Dec 2026');
     expect(wb.Sheets.Daily.F2.w).toBe('09:20');
+    expect([wb.Sheets.Timeline.D2.w, wb.Sheets.Timeline.H2.w, wb.Sheets.Timeline.I3.w]).toEqual(['9:20 AM', '9h 10m', '9h 10m']);
     expect(wb.Sheets.Summary.C8.f).toBe('SUM(C6:C7)');
     const zip = XLSX.CFB.read(bytes, { type: 'array' });
     const xml = n => new TextDecoder().decode(new Uint8Array(XLSX.CFB.find(zip, `/xl/worksheets/sheet${n}.xml`).content));
     expect(xml(2)).toContain('<pane xSplit="3" ySplit="1" topLeftCell="D2"');
-    expect(xml(4)).not.toContain('<pane');
+    expect(xml(4)).toContain('<pane xSplit="1" ySplit="5" topLeftCell="B6"');
+  });
+  it('Payroll: totals match the report, one font, plain days all the same height', () => {
+    const ws = E.payrollSheet(report, XLSX, 'now').ws, cells = Object.keys(ws).filter(k => k[0] !== '!');
+    const totals = cells.filter(k => ws[k].v === 'Total').map(k => k.slice(1)), t = A.reportTotals(report);
+    expect(totals).toHaveLength(2);
+    expect(totals.reduce((n, r) => n + ws[`K${r}`].v, 0)).toBe(t.minutes);
+    expect(totals.reduce((n, r) => n + ws[`M${r}`].v, 0)).toBe(t.absent);
+    expect(ws[`K${totals[0]}`].f).toBe(`SUM(K7:K${totals[0] - 1})`);
+    expect([...new Set(cells.map(k => ws[k].s.font.name))]).toEqual(['Calibri']);
+    expect([7, 10, 11, 12].map(r => ws['!rows'][r - 1].hpt)).toEqual([24, 24, 24, 24]);
+    expect([ws.F7.v, ws.I9.v, ws.O9.v, ws.D10.v]).toEqual(['Late 20 Mins', 'Missing', 'Missing clock-out', 'Public Holiday: Test Day']);
   });
   it('dates with nothing in them still give a file', () => {
     const none = A.dailyReport({ records: [], staff: [], holidays: {}, cfg: A.DEFAULT_CFG, from: MON, to: MON, today: TUE, firstDay: MON, deptLabel: x => x });
     const wb = XLSX.read(E.attendanceFile(none, XLSX, 'now'), { type: 'array' });
-    expect(wb.Sheets.Visits.A2.v).toBe('No visits in these dates.');
+    expect(wb.Sheets.Timeline.A2.v).toBe('No clock-ins in these dates.');
   });
 });

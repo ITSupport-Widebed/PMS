@@ -434,7 +434,7 @@ export default {
 .gq-see-head h2, .gq-see-head p { margin: 0; line-height: 1.3; }
 .gq-see-head .gq-ico { flex: none; background: var(--chip); }
 .gq-phone { box-sizing: border-box; width: calc(390px * var(--k) + 12px); padding: 6px; border-radius: 1.875rem; background: #111820; }
-.gq-phone > div { width: calc(390px * var(--k)); height: calc(844px * var(--k)); overflow: hidden; border-radius: 1.5rem; background: #FAF6F3; }
+.gq-phone > div { width: calc(390px * var(--k)); height: calc(844px * var(--k)); overflow: clip; border-radius: 1.5rem; background: #FAF6F3; }
 .gq-phone iframe { display: block; width: 390px; height: 844px; border: 0; transform: scale(var(--k)); transform-origin: 0 0; }
 .gq-phone p { margin: 0; padding: 45% 1.5rem; color: #1F1418; text-align: center; }
 /* Laptop windows are not tall enough for the whole phone at full size */

@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.95, 31 Dec 2026: Unit Inspections (unitInspections and its log, unitDefects, unitInspectionPhotos) with the unitInspection
+//   tick, own properties only. Procurement Full, Operations Base. Nothing is deleted; a Director cancels with a reason.
 // Draft 1.94, 30 Dec 2026 (Crane): attendance: Visit Out. The last visit (checkins.c<n>) may get outAt, outLat, outLng,
 //   outAccuracy and outMocked once, while still clocked in. See attVoOk.
 // Draft 1.93, 29 Dec 2026 (Khairul): config/housekeeping may hold checklist (the room checklist, at most 20 rows).
@@ -181,11 +183,11 @@ service cloud.firestore {
           'bulkUpload.view', 'bulkUpload.edit', 'offlineInquiries.view', 'offlineInquiries.edit', 'claims.view', 'claims.edit', 'split.v2']   // Draft 1.22: claims
         : r == 'operations' ? ['owners.view', 'portfolio.view', 'bookings.view', 'bookings.edit', 'offlineInquiries.view', 'offlineInquiries.edit',
           'bookingForms.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'offlinePayments.view', 'driveFolders.view', 'driveFolders.edit',
-          'bookingSettings.edit', 'tenantRequests.view', 'tenantRequests.edit', 'split.v2']   // Draft 1.01: bookingSettings.edit; 1.38
+          'bookingSettings.edit', 'tenantRequests.view', 'tenantRequests.edit', 'unitInspection.view', 'split.v2']   // Draft 1.01: bookingSettings.edit; 1.38
         : r == 'it' ? ['split.v2']
         : r == 'hr' ? ['playbook.edit', 'sops.edit', 'qcInspection.view', 'split.v2']   // qcInspection: 14 Dec 2026 (QC Site Inspection)
         : r == 'procurement' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit',
-          'inventory.view', 'inventory.edit', 'split.v2']   // Draft 1.20: inventory
+          'inventory.view', 'inventory.edit', 'unitInspection.view', 'unitInspection.edit', 'split.v2']   // Draft 1.20: inventory
         : r == 'marketing' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'agents.view', 'agents.edit', 'split.v2']   // Draft 0.94: agents
         : r == 'ai' ? ['portfolio.view', 'split.v2']
         : r == 'housekeeping' ? ['split.v2']   // Draft 0.78
@@ -1207,6 +1209,84 @@ service cloud.firestore {
     function hkProp(pid) { return isDirector() || pid in myRec().get('properties', []); }
     function hkBy(d)     { return d.updatedBy == me() && sMax(d.updatedByName, 120) && d.updatedAt == request.time; }
     function hkDay(s)    { return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+
+    // Draft 1.95: Unit Inspections. KEEP IN STEP WITH lib/unit-inspections.js.
+    function uiProp(pid) { return isTopDirector() || pid in myRec().get('properties', []); }
+    function uiView(pid) { return can('unitInspection.view') && uiProp(pid); }
+    function uiEdit(pid) { return can('unitInspection.edit') && uiProp(pid); }
+    function uiDay(v)    { return v == null || hkDay(v); }
+    function uiNew()     { return nd().createdBy == me() && nd().createdAt == request.time; }
+    function uiParent()  { return getAfter(docPath('unitInspections', nd().inspectionId)).data; }
+
+    match /unitInspections/{id} {
+      function edits() {
+        return ['unitType', 'status', 'cleared', 'clearedOn', 'inspectedOn', 'fixDue', 'sentOn',
+          'renoStart', 'renoDue', 'renoDone', 'renoChecked', 'renoCheckedBy', 'renoCheckedByName', 'renoComment',
+          'cancelReason', 'updatedBy', 'updatedByName', 'updatedAt'];
+      }
+      function ok(d) {
+        return hkBy(d) && d.cleared is bool && hkDay(d.inspectedOn)
+          && uiDay(d.clearedOn) && uiDay(d.fixDue) && uiDay(d.sentOn)
+          && uiDay(d.renoStart) && uiDay(d.renoDue) && uiDay(d.renoDone) && uiDay(d.renoChecked)
+          && (d.renoComment == null || sMax(d.renoComment, 1000));
+      }
+      allow read: if uiView(od().propertyId);
+      allow create: if uiEdit(nd().propertyId) && unitIn(nd().propertyId) && ok(nd()) && uiNew()
+        && nd().keys().hasOnly(edits().concat(['propertyId', 'propertyName', 'unitId', 'unitCode',
+             'inspectedBy', 'inspectedByName', 'createdBy', 'createdByName', 'createdAt']))
+        && nd().status == 'inspecting' && nd().inspectedBy == me() && nd().renoStart == null;
+      allow update: if uiEdit(od().propertyId) && ok(nd()) && changed().hasOnly(edits())
+        && od().status != 'cancelled'
+        && (nd().status in ['inspecting', 'finished']
+          || (nd().status == 'cancelled' && isDirector() && sReq(nd().cancelReason, 500)))
+        // Renovation starts only when every defect is accepted
+        && (!('renoStart' in changed()) || nd().renoStart == null || nd().cleared == true);
+      allow delete: if false;
+
+      match /log/{logId} {
+        allow read: if uiView(od().propertyId);
+        allow create: if uiEdit(nd().propertyId)
+          && getAfter(docPath('unitInspections', id)).data.propertyId == nd().propertyId
+          && newKeysOnly(['propertyId', 'action', 'text', 'by', 'byName', 'at'])
+          && nd().by == me() && nd().at == request.time && sMax(nd().text, 300);
+        allow update, delete: if false;
+      }
+    }
+
+    match /unitDefects/{id} {
+      function ok(d) {
+        return hkBy(d) && sReq(d.remark, 500) && sReq(d.room, 40)
+          && d.status in ['open', 'recheck', 'accepted']
+          && uiDay(d.foundOn) && uiDay(d.fixedOn) && uiDay(d.acceptedOn)
+          && d.sentBack is int && d.sentBack >= 0;
+      }
+      allow read: if uiView(od().propertyId);
+      allow create: if uiEdit(nd().propertyId) && ok(nd()) && uiNew() && nd().status == 'open' && nd().sentBack == 0
+        && newKeysOnly(['inspectionId', 'propertyId', 'unitId', 'room', 'remark', 'status', 'foundOn', 'fixedOn', 'acceptedOn',
+             'recheckRemark', 'sentBack', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && uiParent().propertyId == nd().propertyId && uiParent().unitId == nd().unitId && uiParent().cleared == false;
+      allow update: if uiEdit(od().propertyId) && ok(nd())
+        && changed().hasOnly(['room', 'remark', 'status', 'fixedOn', 'acceptedOn', 'recheckRemark', 'sentBack',
+             'updatedBy', 'updatedByName', 'updatedAt'])
+        && (nd().status == od().status
+          || (od().status == 'open' && nd().status == 'recheck')
+          || (od().status == 'recheck' && nd().status == 'accepted')
+          || (od().status == 'recheck' && nd().status == 'open'
+              && sReq(nd().recheckRemark, 500) && nd().sentBack == od().sentBack + 1));
+      allow delete: if false;
+    }
+
+    match /unitInspectionPhotos/{id} {
+      allow read: if uiView(od().propertyId);
+      allow create: if uiEdit(nd().propertyId) && uiParent().propertyId == nd().propertyId
+        && newKeysOnly(['inspectionId', 'propertyId', 'defectId', 'kind', 'data', 'w', 'h', 'size', 'takenAt', 'by', 'at'])
+        && nd().by == me() && nd().at == request.time && nd().kind in ['before', 'after', 'renovation']
+        && sMax(nd().data, 450000) && nd().data.matches('^data:image/jpeg;base64,.*');
+      // Moved to Google Drive: the copy here is emptied
+      allow update: if uiEdit(od().propertyId) && changed().hasOnly(['data', 'driveId', 'driveUrl'])
+        && nd().data == null && sReq(nd().driveId, 200) && sMax(nd().driveUrl, 500);
+      allow delete: if false;
+    }
 
     match /config/housekeeping {
       allow read: if hkAdmin() || isHK();

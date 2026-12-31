@@ -89,6 +89,9 @@ const routes = [
   // Owner Leads > Defaults (16 Nov 2026): Directors only. A fixed address, so it wins over :id below.
   page('/Procurement/listing-flow/defaults', () => import('./pages/Procurement/OwnerLeads/LeadDefaults.vue'), 'Owner Leads', D, { topOnly: true }),
   ticked('/Procurement/listing-flow/:id?/:stage(agreement|services|renovation|furniture|payment|setup|marketing|live)?', () => import('./pages/Procurement/OwnerLeads/ListingFlow.vue'), 'Owner Leads', 'newOwnerListings'),
+  // 31 Dec 2026: units inspected on site (lib/unit-inspections.js). offlineOk: saving works with no connection.
+  ticked('/Procurement/unit-inspections', () => import('./pages/Procurement/UnitInspections/UnitInspections.vue'), 'Unit Inspections', 'unitInspection', { offlineOk: true }),
+  ticked('/Procurement/unit-inspections/:id', () => import('./pages/Procurement/UnitInspections/UnitInspection.vue'), 'Unit Inspections', 'unitInspection', { offlineOk: true }),
   { path: '/Procurement/owner-leads', redirect: '/Procurement/listing-flow' },
   // Old addresses (notifications and bookmarks): ?id=NL-0001 opens that listing, ?new the new-listing form, else the list.
   ...['/Procurement/new-owner-listings', '/Procurement/new-listings'].map(path => ({ path, redirect: to =>

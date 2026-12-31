@@ -86,7 +86,7 @@
       </div>
       <!-- PWA (lib/pwa.js): no connection, and a new version waiting -->
       <div class="pwa-bar off" role="status" v-if="pwa.offline">
-        <b>You're offline.</b><span>Pages can't load or save until the connection is back.</span>
+        <b>You're offline.</b><span>{{ $route.meta.offlineOk ? 'What you save stays on this device and uploads when the connection is back.' : 'Pages can\'t load or save until the connection is back.' }}</span>
       </div>
       <!-- 23 Nov 2026 (Khairul): a new version is a popup in the middle of the screen that can't be closed; Reload is the only way on -->
       <div class="upd-back" v-if="pwa.updateReady" role="alertdialog" aria-modal="true" aria-labelledby="updTitle" aria-describedby="updText">
@@ -138,6 +138,7 @@
 
 <script>
 import { navFor } from '../nav.js';
+import { okToLogOut } from '../lib/pending-writes.js';
 import { ROLE_LABEL, logOut } from '../lib/firebase.js';
 import { refreshPush, forgetDevice } from '../lib/push.js';
 import { clearCache } from '../lib/cache.js';
@@ -248,7 +249,7 @@ export default {
     },
     applyUpdate,
     // This device stops getting the person's pushes, then sign out
-    async signOutHere() { await forgetDevice(); await logOut(); },
+    async signOutHere() { if (!await okToLogOut()) return; await forgetDevice(); await logOut(); },
     async refreshData() { await clearCache(); location.reload(); },
     notBuilt, roleTint,
     groupIcon(g) { return NAV_ICONS[g.icon] || NAV_ICONS.dot; },

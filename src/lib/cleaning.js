@@ -28,7 +28,7 @@
 //           pending/assigned -> rejected (with a reason) or cancelled. A tenant changing the day puts it back to pending.
 // Points: a request carries its type's points (fixed when it is made or assigned); the housekeeper earns them when it is done.
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, query, where, documentId, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db } from '@/lib/firebase.js';
+import { db, auth } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { myDay } from '@/lib/maintenance.js';
 import { notifyUser, notifyGroup } from '@/services/notificationService.js';
@@ -322,6 +322,14 @@ export async function suggestDay(r, { date, slotId, note }, cfg, me) {
 export async function withdrawSuggestion(r, me) {
   if (!waitingTenant(r)) throw new Error('There is no suggestion to withdraw.');
   await updateDoc(doc(db, 'cleaningRequests', r.id), { suggest: null, ...by(me) });
+}
+// Emails the suggested day to the tenant (api/password.js, action 'cleaningMail'). preview: only the address it would go to.
+export async function emailSuggestion(requestId, preview = false) {
+  const res = await fetch('/api/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser?.getIdToken()}` },
+    body: JSON.stringify({ action: 'cleaningMail', requestId, preview }) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || 'Could not send the email. Please try again.');
+  return j;
 }
 // Reject (with a reason the tenant sees) or cancel
 export async function closeRequest(r, status, reason, me) {

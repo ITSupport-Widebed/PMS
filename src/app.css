@@ -888,6 +888,8 @@ td.chev-col { width: 1%; padding-left: 0; text-align: right; white-space: nowrap
 .table-wrap { border-radius: var(--radius); }
 .card > .table-wrap, .card .table-wrap { border-radius: 10px; }
 .modal, .drawer { border-radius: 16px; }
+/* 31 Dec 2026 (Khairul): full screen popups on phones stay square, or the backdrop shows at the top corners */
+@media (max-width: 600px) { .modal { border-radius: 0; } }
 .login-card .brand-name, .brand-name { font-family: var(--font-display); font-weight: 650; letter-spacing: -.01em; }
 
 /* ---------- Designed phone cards (3 Dec 2026) ----------

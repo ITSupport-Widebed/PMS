@@ -1,6 +1,6 @@
 <template>
   <div class="df">
-    <CameraPhotos :model-value="modelValue.photos" :max="4" required @update:model-value="put({ photos: $event })" />
+    <CameraPhotos :model-value="modelValue.photos" :max="4" required upload @update:model-value="put({ photos: $event })" />
     <div class="df-chips" role="group" aria-label="Room" ref="rooms">
       <button type="button" v-for="r in ROOMS" :key="r" :class="{ on: r === modelValue.room }" :aria-pressed="String(r === modelValue.room)" @click="put({ room: r })">{{ r }}</button>
     </div>

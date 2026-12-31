@@ -178,7 +178,7 @@ import { lastProperty, rememberProperty } from '@/lib/last-property.js';
 import { portfolioAccess } from '@/lib/portfolio-access.js';
 import { can } from '@/lib/access.js';
 import { MONTH_PAY, shortName, loadOfflineBookings, watchOfflineBookings, loadGuestName } from '@/lib/portfolio-data.js';
-import { termLastDue, allMonthCharges, leaseMonths, leaseSlot, leaseSpan } from '@/lib/booking-invoice.js';
+import { termLastDue, allMonthCharges, leaseMonths, leaseSlot, leaseSpan, chargeLabel } from '@/lib/booking-invoice.js';
 import { withCarry } from '@/lib/booking-pay.js';
 import { liveMixin } from '@/lib/use-live.js';
 import LiveStatus from '@/components/LiveStatus.vue';
@@ -259,7 +259,9 @@ export default {
       const t = k => this.inView.filter(x => this.termOfRow(x) === k).length;
       return [
         { title: 'Lease type', key: 'leases', opts: [{ k: 'long', label: 'Yearly Lease', n: t('long') }, { k: 'monthly', label: 'Monthly Lease', n: t('monthly') }, { k: 'short', label: 'Daily Lease', n: t('short') }] },
-        { title: 'Status', key: 'statuses', opts: [{ k: 'noEzee', label: 'Not in eZee yet', n: this.notInEzee }, { k: 'pending', label: 'Awaiting payment', n: this.pendingCount },
+        // 31 Dec 2026 (Khairul): Paid, Part paid and Unpaid, by the payment labels shown on the rows (only for those who see them)
+        { title: 'Status', key: 'statuses', opts: [...(this.acc.bkView ? Object.entries(MONTH_PAY).map(([k, v]) => ({ k, label: v.label, n: this.bookings.filter(x => this.inPicked(x) && this.hasPay(x, k)).length })) : []),
+          { k: 'noEzee', label: 'Not in eZee yet', n: this.notInEzee }, { k: 'pending', label: 'Awaiting payment', n: this.pendingCount },
           { k: 'cancelled', label: 'Cancelled', n: this.cancelledCount }, { k: 'terminated', label: 'Terminated early', n: this.terminatedCount },
           { k: 'owner', label: 'Owner requests waiting', n: this.ownerWaiting }] }
       ];
@@ -299,7 +301,8 @@ export default {
       const statusOk = x => S.some(k => (k === 'noEzee' && x.status !== 'cancelled' && !isTerminated(x) && !x.ezeeReservationNo && x.status !== 'pending')
         || (k === 'pending' && x.status === 'pending' && !isTerminated(x))
         || (k === 'cancelled' && x.status === 'cancelled')
-        || (k === 'terminated' && x.status !== 'cancelled' && isTerminated(x)));
+        || (k === 'terminated' && x.status !== 'cancelled' && isTerminated(x))
+        || (k in MONTH_PAY && this.hasPay(x, k)));
       const list = S.length ? this.bookings.filter(statusOk) : q && !L.length ? this.bookings : this.active;
       const own = this.ownerRows.filter(x => (!S.length || (S.includes('owner') && x.status === 'pending')) && (q || this.inPicked(x)) && (!L.length || L.includes(term(x)))
         && (!q || [x.unitCode, x.ownerName, 'owner'].some(v => (v || '').toLowerCase().includes(q))));
@@ -454,8 +457,18 @@ export default {
     },
     // 23 Nov 2026: the months shown as pills for a booking: every shown month its stay touches (leases); a short stay is
     // paid as one amount, so it gets one pill (its first month shown)
+    // Does the row show a payment label of this kind? (pending and cancelled rows show none)
+    hasPay(b, k) { return b.status !== 'pending' && b.status !== 'cancelled' && this.pillMonths(b).some(m => this.monthStatus(b, m) === k); },
     pillMonths(b) { const ms = this.payMonths.filter(m => this.monthStatus(b, m)); return b.longTerm ? ms : ms.slice(0, 1); },
+    // 31 Dec 2026 (Khairul): a part paid month lists what it is made of, one "Charge - RM amount" line each
+    chargeTip(b, m) {
+      const rows = b.longTerm ? this.leaseRows(b) : null, i = rows ? leaseSlot(rows, m) : -1;
+      const list = Object.entries(allMonthCharges(b)).filter(([k]) => (rows ? leaseSlot(rows, k) === i : k === m)).flatMap(([, l]) => l || []);
+      const rent = (rows ? rows[i].due : this.dueIn(b, m)) - list.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+      return [['Rent', rent], ...list.map(c => [chargeLabel(c), Number(c.amount) || 0])].filter(([, v]) => v > 0.004).map(([n, v]) => `${n} - RM ${amt(v)}`).join('\n');
+    },
     monthPayTip(b, m) {
+      if (this.monthStatus(b, m) === 'part') return this.chargeTip(b, m);
       const r = b.longTerm ? this.leaseRow(b, m) : null;
       if (r) return `${r.label} (${leaseSpan(r)}): paid RM ${amt(r.paid)}${r.carryIn > 0 ? ` + RM ${amt(r.carryIn)} carried in` : ''}${r.due > 0 ? ` of RM ${amt(r.due)}` : ''} (Checked payments for this month)`;
       const due = this.dueIn(b, m);

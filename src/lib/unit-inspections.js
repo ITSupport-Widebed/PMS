@@ -90,7 +90,7 @@ export const byInspection = defects => { const m = {}; for (const d of defects) 
 
 // Checks before saving. '' = fine. Same limits as the rules, because a refused save disappears again once it syncs.
 export function defectProblem({ photos, room, remark }) {
-  if (!photos?.length) return 'Take a photo first.';
+  if (!photos?.length) return 'Add a photo first.';
   if (!room) return 'Choose the room.';
   if (!String(remark || '').trim()) return 'Write what is wrong.';
   return String(remark).trim().length > 500 ? 'Keep the remark under 500 letters.' : '';

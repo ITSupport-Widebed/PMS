@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.97, 31 Dec 2026 (Khairul): cleaningRequests may hold suggest (another day offered to the tenant), a map or null.
 // Draft 1.96, 31 Dec 2026 (Khairul): a booking's rental, monthlyRent and carryForward change only with the bookingAmount tick
 //   (Awaiting payment bookings excepted; monthlyRent may drop to 0 when a stay becomes short). See amountKept().
 // Draft 1.95, 31 Dec 2026 (Crane): Unit Inspections (unitInspections and its log, unitDefects, unitInspectionPhotos) with the unitInspection
@@ -1355,7 +1356,7 @@ service cloud.firestore {
         return ['linkId', 'source', 'status', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'tenantName', 'phone', 'bookingRef',
           'date', 'slotId', 'slotLabel', 'slotTime', 'typeId', 'typeLabel', 'points', 'notes', 'payMethod', 'amount', 'offlinePaymentId', 'cashPhoto',
           'assignedUid', 'assignedName', 'assignedBy', 'assignedByName', 'assignedAt', 'rejectReason', 'closedBy', 'closedByName', 'closedAt',
-          'doneBy', 'doneByName', 'doneAt', 'doneNote', 'report', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
+          'doneBy', 'doneByName', 'doneAt', 'doneNote', 'report', 'suggest', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
       }
       function rqOk(d) {
         return d.keys().hasOnly(rqKeys()) && d.status in ['pending', 'assigned', 'done', 'rejected', 'cancelled'] && hkDay(d.date)
@@ -1364,7 +1365,7 @@ service cloud.firestore {
           && d.get('payMethod', '') in ['', 'cash', 'qr', 'bank']
           && d.get('amount', 0) is number && sMax(d.get('cashPhoto', ''), 300)
           && sMax(d.get('rejectReason', ''), 300)
-          && sMax(d.get('doneNote', ''), 300) && d.get('report', {}) is map && hkBy(d);
+          && sMax(d.get('doneNote', ''), 300) && d.get('report', {}) is map && (d.get('suggest', null) == null || d.suggest is map) && hkBy(d);
       }
       allow read: if (hkAdmin() && hkProp(od().get('propertyId', ''))) || (isHK() && od().get('assignedUid', '') == me());
       // Draft 1.85 (Swap unit): Bookings Full move a booking's open requests with it

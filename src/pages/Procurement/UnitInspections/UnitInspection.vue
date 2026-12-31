@@ -76,6 +76,11 @@
                 <span>{{ shooting === d.id ? 'Preparing…' : 'After photo' }}</span>
                 <input type="file" accept="image/*" capture="environment" :disabled="!!shooting" :aria-label="`After photo: ${d.remark}`" @change="afterPhoto(d, $event)">
               </label>
+              <label class="ux-shoot" :class="{ off: shooting }" v-if="canEdit && step === 'fix' && d.status !== 'accepted' && photosOf(d.id, 'after').length < 8">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+                <span>Upload photo</span>
+                <input type="file" accept="image/*" :disabled="!!shooting" :aria-label="`Upload after photo: ${d.remark}`" @change="afterPhoto(d, $event, true)">
+              </label>
             </div>
             <div class="ux-backnote" v-if="d.recheckRemark && d.status !== 'accepted'">Sent back: {{ d.recheckRemark }}</div>
             <template v-if="canEdit && step === 'fix' && d.status === 'recheck'">
@@ -103,7 +108,7 @@
           <p class="ux-tip" v-else-if="!insp.renoDone">Press Completed today once the contractor has finished.</p>
           <section class="card ux-form" v-if="canEdit && insp.renoDone && step === 'reno'" aria-label="Check the work">
             <h2>Check the work</h2>
-            <CameraPhotos v-model="check.photos" :max="4" required />
+            <CameraPhotos v-model="check.photos" :max="4" required upload />
             <textarea class="input" v-model="check.comment" maxlength="1000" aria-label="Comment" placeholder="Comment"></textarea>
             <div class="ux-hint" role="status" v-if="hint">{{ hint }}</div>
           </section>
@@ -246,7 +251,7 @@ export default {
     history() { return [...this.log].sort((a, b) => ms(b.at) - ms(a.at)); },
     facts() {
       const i = this.insp, d = ui.sayDate;
-      return [['Inspected', `${d(i.inspectedOn)}, ${i.inspectedByName}`], ...(this.st.total ? [['Fix by', d(i.fixDue)], ['Sent to developer', d(i.sentOn)], ['Defects fixed', d(this.st.clearedOn)]] : []),
+      return [['Inspected date', d(i.inspectedOn)], ['Inspected by', i.inspectedByName], ...(this.st.total ? [['Fix by', d(i.fixDue)], ['Sent to developer', d(i.sentOn)], ['Defects fixed', d(this.st.clearedOn)]] : []),
         ['Renovation started', d(i.renoStart)], ['Expected completion', d(i.renoDue)], ['Completed', d(i.renoDone)], ['Checked', i.renoChecked ? `${d(i.renoChecked)}, ${i.renoCheckedByName}` : '']];
     },
     listPath() { return ui.UI_PATH; }
@@ -349,11 +354,11 @@ export default {
     fresh() { this.startNew = true; this.stay('inspect'); },
 
     // ---------- 2 Fixes ----------
-    async afterPhoto(d, e) {
+    async afterPhoto(d, e, uploaded = false) {
       const f = e.target.files?.[0]; e.target.value = '';
       if (!f || this.shooting) return;
       this.shooting = d.id;
-      try { const p = await shrinkImage(f); p.takenAt = clock(); ui.addAfterPhoto(me, this.insp, this.defects.find(x => x.id === d.id) || d, p); }
+      try { const p = await shrinkImage(f); p.takenAt = clock() + (uploaded ? ' uploaded' : ''); ui.addAfterPhoto(me, this.insp, this.defects.find(x => x.id === d.id) || d, p); }
       catch (err) { toast.error(err.message); }
       this.shooting = '';
     },
@@ -375,7 +380,7 @@ export default {
     completeReno() { this.putReno({ renoDone: ui.today() }); },
     notCompleted() { if (this.check.photos.length) { this.hint = 'Remove the photos first.'; return; } this.putReno({ renoDone: null }); },
     markChecked() {
-      if (!this.check.photos.length) { this.hint = 'Take a photo first.'; return; }
+      if (!this.check.photos.length) { this.hint = 'Add a photo first.'; return; }
       ui.checkRenovation(me, this.insp, this.check.photos, this.check.comment);
       this.check = { photos: [], comment: '' }; this.stay('reno');
     },

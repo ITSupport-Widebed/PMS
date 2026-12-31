@@ -21,7 +21,8 @@
 //                               assignedUid, assignedName, assignedBy, assignedByName, assignedAt,
 //                               rejectReason, closedBy, closedByName, closedAt, doneBy, doneByName, doneAt, doneNote,
 //                               report (29 Dec 2026, the room checklist: see lib/hk-checklist.js),
-//                               createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
+//                               suggest (31 Dec 2026: null, or { date, slotId, slotLabel, slotTime, note, byName }: another day Operations offered,
+//                               waiting for the tenant), createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
 //     Portal requests: linkId 'bk_<bookingId>', source 'portal'. QR or bank transfer is paid only after a housekeeper is assigned (offlinePaymentId set by the portal server).
 //   status: pending (waiting for Operations) -> assigned (a housekeeper picked) -> done (housekeeper or Operations).
 //           pending/assigned -> rejected (with a reason) or cancelled. A tenant changing the day puts it back to pending.
@@ -283,6 +284,7 @@ export async function addRequest(f, cfg, me) {
 export async function assignRequest(r, { uid, name, date, slotId, typeId }, cfg, me) {
   if (!uid) throw new Error('Choose the housekeeper.');
   if (!OPEN.includes(r.status)) throw new Error('This request is already closed.');
+  if (waitingTenant(r)) throw new Error('The tenant has not replied to the suggested day. Withdraw the suggestion first.');
   const slot = cfg.slots.find(s => s.id === slotId) || { id: r.slotId, label: r.slotLabel, time: r.slotTime };
   const type = cfg.types.find(t => t.id === typeId) || { id: r.typeId, label: r.typeLabel, points: r.points };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Choose the day.');
@@ -304,6 +306,22 @@ export async function assignRequest(r, { uid, name, date, slotId, typeId }, cfg,
     title: `Cleaning moved: ${r.unitCode || ''}`.trim(), message: `${me.name || 'Operations'} gave the cleaning on ${shortDay(r.date)} (${r.slotLabel || ''}) to someone else. It is no longer yours.` }));
   else if (was && was === uid && was !== me.user.uid && (date !== r.date || slot.id !== r.slotId)) quietly(notifyUser({ recipientUid: was, type: 'cleaning', link: MY_TASKS_PATH, refId: r.id,
     title: `Cleaning moved: ${r.unitCode || ''}`.trim(), message: `${r.propertyName || ''}: now ${shortDay(date)} (${slot.label || ''}), was ${shortDay(r.date)} (${r.slotLabel || ''}).` }));
+}
+// 31 Dec 2026 (Khairul): offer the tenant another day instead of moving it for them. Only a portal request still waiting for
+// review. The day stays as it is until the tenant accepts, or picks another, on the tenant portal (OwnerPortal api/_cleaning.js).
+export const waitingTenant = r => r?.status === 'pending' && !!r.suggest;
+export async function suggestDay(r, { date, slotId, note }, cfg, me) {
+  if (r.status !== 'pending' || r.source !== 'portal') throw new Error('Only a tenant portal request waiting for review can be given another day.');
+  const slot = cfg.slots.find(s => s.id === slotId); if (!slot) throw new Error('Choose the time slot.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || date < myDay()) throw new Error('Choose a day from today on.');
+  if (date === r.date && slot.id === r.slotId) throw new Error('That is the day the tenant asked for. Choose another one.');
+  await updateDoc(doc(db, 'cleaningRequests', r.id), {
+    suggest: { date, slotId: slot.id, slotLabel: slot.label, slotTime: slot.time || '', note: String(note || '').trim().slice(0, 300), byName: (me.name || '').slice(0, 120) }, ...by(me)
+  });
+}
+export async function withdrawSuggestion(r, me) {
+  if (!waitingTenant(r)) throw new Error('There is no suggestion to withdraw.');
+  await updateDoc(doc(db, 'cleaningRequests', r.id), { suggest: null, ...by(me) });
 }
 // Reject (with a reason the tenant sees) or cancel
 export async function closeRequest(r, status, reason, me) {

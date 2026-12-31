@@ -7,14 +7,17 @@
 //   { action: 'save', propertyId, rev, page }    -> { page }   412 when someone else saved in between
 //   { action: 'saveMedia', propertyId, rev, media }   -> { shared }   412 as above. propertyId = a property of theirs: that is what allows them
 //   { action: 'saveContacts', propertyId, rev, contacts }   -> { contacts: { contacts, rev } }   the same
+//   { action: 'saveShop', propertyId, rev, shop }   -> { shop: { shop, rev } }   { action: 'saveAds', propertyId, rev, ads }   -> { ads: { ads, rev } }   the same; load gives both too
+//   { action: 'image', propertyId, data }        -> { id }   keeps a picture (data: address of a JPEG) for the shop or the ads
 //   { action: 'codes', propertyId, unitIds, replace }   -> { codes }   a code for each unit without one; replace: a new code, the old one stops
 //   { action: 'remove', propertyId, unitIds }    -> { codes }   those units have no code any more; the printed ones stop
 // Guests never come here: their page is the separate widebedHostelApp, which only reads guestPages and guestCodes.
 // These records are written only here, with the service account: no security rule opens them. Vercel variables: FIREBASE_ADMIN_JSON, FIREBASE_API_KEY.
+import { randomBytes } from 'node:crypto';
 import { HttpError, caller } from './push.js';
 import { store } from './apply.js';
 import { buildingPhoto } from './drive.js';
-import { canGuestPage, cleanPage, cleanMedia, cleanContacts, contactsProblem, blankPage, newCode, placeOf } from '../src/lib/guest-page.js';
+import { canGuestPage, cleanPage, cleanMedia, cleanContacts, contactsProblem, cleanShop, shopProblem, cleanAds, adsProblem, blankPage, newCode, placeOf } from '../src/lib/guest-page.js';
 
 const ID_OK = /^[A-Za-z0-9_-]{1,120}$/;
 // The signed-in staff member, allowed on this property
@@ -34,8 +37,8 @@ const forStaff = d => ({ ...cleanPage(d || blankPage()), codes: d?.codes || {}, 
 async function load(req, b) {
   const db = await store();
   await staff(req, db, b.propertyId);
-  const [page, shared, contacts, property] = await Promise.all([db.get(`guestPages/${b.propertyId}`), db.get(MEDIA_DOC), db.get(CONTACTS_DOC), db.get(`properties/${b.propertyId}`)]);
-  return { page: forStaff(page), shared: forList(shared), contacts: forContacts(contacts), place: { ...placeOf(property), hasPhoto: !!property?.photoFileId, photo: await photoOf(db, b.propertyId, property) } };
+  const [page, shared, contacts, shop, ads, property] = await Promise.all([db.get(`guestPages/${b.propertyId}`), db.get(MEDIA_DOC), db.get(CONTACTS_DOC), db.get(SHOP_DOC), db.get(ADS_DOC), db.get(`properties/${b.propertyId}`)]);
+  return { page: forStaff(page), shared: forList(shared), contacts: forContacts(contacts), shop: forShop(shop), ads: forAds(ads), place: { ...placeOf(property), hasPhoto: !!property?.photoFileId, photo: await photoOf(db, b.propertyId, property) } };
 }
 
 // The building photo as a data: address, '' = none. The hostel app has no Drive, so a small copy is kept in guestPhotos/{propertyId}
@@ -57,10 +60,12 @@ async function photo(req, b) {
   return { photo: await photoOf(db, b.propertyId, await db.get(`properties/${b.propertyId}`)) };
 }
 
-// ---- the same for every property: the songs and movies, and the contact numbers ----
-const MEDIA_DOC = 'guestShared/media', CONTACTS_DOC = 'guestShared/contacts';
+// ---- the same for every property: the songs and movies, the contact numbers, the shop and the ads ----
+const MEDIA_DOC = 'guestShared/media', CONTACTS_DOC = 'guestShared/contacts', SHOP_DOC = 'guestShared/shop', ADS_DOC = 'guestShared/ads';
 const forList = d => ({ media: cleanMedia(d?.media), rev: d?.rev || 0 });
 const forContacts = d => ({ contacts: cleanContacts(d?.contacts), rev: d?.rev || 0 });
+const forShop = d => ({ shop: cleanShop(d), rev: d?.rev || 0 }), forAds = d => ({ ads: cleanAds(d), rev: d?.rev || 0 });
+const imagesOf = d => [...(d?.items || []), ...(d?.slides || [])].map(x => x.img).filter(Boolean);
 async function saveShared(req, b, path, fields, what) {
   const db = await store(), me = await staff(req, db, b.propertyId);
   return db.transaction(async (read, write) => {
@@ -68,6 +73,8 @@ async function saveShared(req, b, path, fields, what) {
     if ((now?.rev || 0) !== b.rev) throw new HttpError(412, `${now?.updatedByName || 'Someone else'} changed the ${what} while you were editing. Reload to see their changes.`);
     const data = { ...fields, rev: b.rev + 1, updatedBy: me.uid, updatedByName: me.name, updatedAt: new Date() };
     write(path, data, Object.keys(data));
+    const used = imagesOf(data);
+    for (const id of new Set(imagesOf(now))) if (!used.includes(id)) write(`guestImages/${id}`, { removedAt: data.updatedAt });
     return data;
   });
 }
@@ -76,6 +83,24 @@ async function saveContacts(req, b) {
   const contacts = cleanContacts(b.contacts), problem = contactsProblem(contacts);
   if (problem) throw new HttpError(400, problem);
   return { contacts: forContacts(await saveShared(req, b, CONTACTS_DOC, { contacts }, 'contact numbers')) };
+}
+
+async function saveShop(req, b) {
+  const shop = cleanShop(b.shop), problem = shopProblem(shop);
+  if (problem) throw new HttpError(400, problem);
+  return { shop: forShop(await saveShared(req, b, SHOP_DOC, shop, 'shop')) };
+}
+async function saveAds(req, b) {
+  const ads = cleanAds(b.ads), problem = adsProblem(ads);
+  if (problem) throw new HttpError(400, problem);
+  return { ads: forAds(await saveShared(req, b, ADS_DOC, ads, 'ads')) };
+}
+async function image(req, b) {
+  const db = await store(), me = await staff(req, db, b.propertyId), data = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+=*)$/.exec(b.data || '')?.[1];
+  if (!data || !Buffer.from(data.slice(0, 8), 'base64').subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) throw new HttpError(400, 'That is not a picture.');
+  const id = randomBytes(10).toString('hex');
+  await db.transaction(async (read, write) => write(`guestImages/${id}`, { type: 'image/jpeg', data, at: new Date(), by: me.uid }));
+  return { id };
 }
 
 async function save(req, b) {
@@ -141,7 +166,7 @@ export default async function handler(req, res) {
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > 600000) throw new HttpError(413, 'That is too much text.');
     let b; try { b = JSON.parse(raw || '{}') || {}; } catch { throw new HttpError(400, 'Bad request.'); }
-    const run = b.action === 'load' ? load : b.action === 'save' ? save : b.action === 'saveMedia' ? saveMedia : b.action === 'saveContacts' ? saveContacts : b.action === 'codes' ? codes : b.action === 'remove' ? remove : b.action === 'photo' ? photo : null;
+    const run = b.action === 'load' ? load : b.action === 'save' ? save : b.action === 'saveMedia' ? saveMedia : b.action === 'saveContacts' ? saveContacts : b.action === 'saveShop' ? saveShop : b.action === 'saveAds' ? saveAds : b.action === 'image' ? image : b.action === 'codes' ? codes : b.action === 'remove' ? remove : b.action === 'photo' ? photo : null;
     if (!run) throw new HttpError(400, 'Unknown action.');
     res.status(200).json(await run(req, b));
   } catch (e) {

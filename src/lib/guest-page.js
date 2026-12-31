@@ -10,6 +10,12 @@
 //   guestShared/contacts     { contacts { cs | bus | fo: { no, hrs, wa } }, rev, updatedBy, updatedByName, updatedAt }   the numbers for every property
 //     A property's own number in guestPages/{propertyId}.contacts (same shape) wins, contact by contact, together with its hours and WhatsApp tick
 //     'bus' = Transport (it was only the shuttle bus at first; the key stays so nothing saved is lost)
+//   guestShared/shop         { on, no, items [{ id, name, price, about, opts [..], img, out }], rev, updated* }   one shop for every property (31 Dec 2026)
+//     no = the WhatsApp number orders go to (Procurement's person in charge). price in sen. opts = sizes or colours. out = sold out
+//     An order is a WhatsApp message the guest sends: nothing is paid or kept here
+//   guestShared/ads          { on, secs, skip, slides [{ id, img, name, go }], rev, updated* }   shown after every scan, in every property
+//     secs = how long all slides together, skip = when Skip ad can be pressed. go = '' | 'shop' | a https address
+//   guestImages/{id}         { type, data (base64), at, by }   the pictures of both; one that is no longer used is emptied
 //   guestPhotos/{propertyId} { fileId, v, type, data }      a small copy (base64) of properties/{id}.photoFileId, made by api/guest.js: the hostel app can't open Drive
 //   guestCodes/{code}        { propertyId, unitId, active, createdAt, createdBy }   a replaced code stays here with active false
 import { can } from './access.js';
@@ -28,7 +34,7 @@ export const CATS = {
   movies: [{ key: 'action', label: 'Action' }, { key: 'scifi', label: 'Sci-fi' }, { key: 'comedy', label: 'Comedy' }, { key: 'romance', label: 'Romance' }, { key: 'drama', label: 'Drama' }, { key: 'horror', label: 'Horror' }, { key: 'family', label: 'Family' }, { key: 'other', label: 'Others' }]
 };
 export const catOf = m => (CATS[m.type]?.some(c => c.key === m.cat) ? m.cat : 'other');
-export const MAX = { info: 1500, priv: 300, phone: 30, hours: 80, title: 120, media: 200 };
+export const MAX = { info: 1500, priv: 300, phone: 30, hours: 80, title: 120, media: 200, items: 100, name: 80, about: 600, opts: 12, opt: 30, price: 9999999, slides: 6, secs: 60, link: 500 };
 
 // Who may set guest pages: the same people as the check-in guide (lib/checkin.js canCheckIn), never the AI Agent
 export const canGuestPage = me => !!me && !!me.role && me.role !== 'ai'
@@ -92,6 +98,31 @@ export const placeOf = p => ({ address: [p?.info?.address, p?.info?.city].filter
 // The shared songs and movies
 export const cleanMedia = list => (Array.isArray(list) ? list : []).filter(m => m && /^[\w-]{11}$/.test(m.id || '') && MEDIA.some(t => t.key === m.type))
   .slice(0, MAX.media).map(m => ({ id: m.id, type: m.type, cat: catOf(m), title: text(m.title, MAX.title) || 'Untitled video' }));
+// ---- the shop and the ads, the same for every property ----
+export const IMG_OK = /^[0-9a-f]{20}$/;
+const img = v => (IMG_OK.test(v || '') ? v : ''), idOf = v => (/^[a-z0-9]{4,20}$/.test(v || '') ? v : '');
+const whole = (v, min, max, usual) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : usual);
+// '25', 'RM 25.5' -> 2500, 2550 sen; NaN = not a price
+export function senOf(v) { const s = String(v ?? '').replace(/^\s*RM/i, '').replace(/[\s,]/g, ''); return /^\d{1,5}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : NaN; }
+export const money = sen => `RM ${(sen / 100).toFixed(2)}`;
+export const cleanOpts = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(o => text(o, MAX.opt)).filter(Boolean))].slice(0, MAX.opts);
+export const cleanShop = s => ({
+  on: obj(s).on === true, no: text(obj(s).no, MAX.phone),
+  items: (Array.isArray(obj(s).items) ? s.items : []).filter(i => idOf(i?.id) && text(i.name, MAX.name) && Number.isInteger(i.price) && i.price > 0 && i.price <= MAX.price).slice(0, MAX.items)
+    .map(i => ({ id: i.id, name: text(i.name, MAX.name), price: i.price, about: text(i.about, MAX.about), opts: cleanOpts(i.opts), img: img(i.img), out: i.out === true }))
+});
+// A https address, or ''
+export function webLink(v) { try { const u = new URL(text(v, MAX.link)); return u.protocol === 'https:' ? u.href : ''; } catch { return ''; } }
+export function cleanAds(a) {
+  const s = obj(a), secs = whole(s.secs, 3, MAX.secs, 10);
+  return { on: s.on === true, secs, skip: whole(s.skip, 0, secs, Math.min(5, secs)),
+    slides: (Array.isArray(s.slides) ? s.slides : []).filter(x => idOf(x?.id) && img(x.img)).slice(0, MAX.slides).map(x => ({ id: x.id, img: x.img, name: text(x.name, MAX.name), go: x.go === 'shop' ? 'shop' : webLink(x.go) })) };
+}
+export function shopProblem(s) {
+  if (s.no && !phoneDigits(s.no)) return 'The WhatsApp number for orders does not look right.';
+  return s.on && !s.no ? 'Write the WhatsApp number that gets the orders first.' : '';
+}
+export const adsProblem = a => (a.on && !a.slides.length ? 'Add a picture first, or turn the ads off.' : '');
 // What stops a save, in words for staff ('' = nothing)
 export function contactsProblem(contacts) {
   const bad = CONTACTS.find(c => contacts[c.key].no && !phoneDigits(contacts[c.key].no));

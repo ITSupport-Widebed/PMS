@@ -109,7 +109,7 @@
         </template>
 
         <ShopTab v-else-if="tab === 'shop'" :shop="shop" :property-id="propertyId" />
-        <AdsTab v-else-if="tab === 'ads'" :ads="ads" :property-id="propertyId" :shop-on="shop.on" />
+        <AdsTab v-else-if="tab === 'ads'" :ads="ads" :property-id="propertyId" :shop-closed="shopClosed(shop)" />
 
         <template v-else>
           <p class="help gq-shared">One list for every property: a change here shows in all of them.</p>
@@ -163,7 +163,7 @@ import { loadProperties, loadUnits, friendlyError } from '@/lib/finance-data.js'
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { GUEST_URL, guestCall, guestLink, isTestAddress, qrSvg, downloadPng } from '@/lib/guest-qr.js';
-import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, cleanContacts, phoneDigits, contactsProblem, cleanShop, shopProblem, cleanAds, adsProblem } from '@/lib/guest-page.js';
+import { LANGS, INFO, PRIVATE, CONTACTS, MEDIA, CATS, catOf, MAX, blankPage, cleanPage, cleanMedia, cleanContacts, phoneDigits, contactsProblem, cleanShop, shopProblem, shopClosed, cleanAds, adsProblem } from '@/lib/guest-page.js';
 
 const leaveMsg = { title: 'Leave without saving?', message: 'Your changes to this guest page will be lost.', confirmText: 'Leave', danger: true };
 const TABS = [{ key: 'qr', label: 'QR code' }, { key: 'info', label: 'Property info', short: 'Info' }, { key: 'langs', label: 'Languages' }, { key: 'contacts', label: 'Contacts' }, { key: 'media', label: 'Songs and movies', short: 'Media' }, { key: 'shop', label: 'Shop' }, { key: 'ads', label: 'Ads' }];
@@ -213,7 +213,7 @@ export default {
   unmounted() { window.removeEventListener('beforeunload', this.warn); window.removeEventListener('message', this.fromPreview); },
   async beforeRouteLeave() { return !this.dirty || askConfirm(leaveMsg); },
   methods: {
-    link: guestLink,
+    link: guestLink, shopClosed,
     fromPreview(e) { if (e.source === this.$refs.phone?.contentWindow && e.origin === new URL(GUEST_URL).origin && e.data?.type === 'guest-preview-ready') { this.previewReady = true; this.sendPreview(); } },
     // Only to the hostel app's own address: it holds the Wi-Fi password being typed
     sendPreview() { if (this.previewReady && this.preview) this.$refs.phone?.contentWindow.postMessage({ ...JSON.parse(this.preview), place: { ...this.place } }, new URL(GUEST_URL).origin); },

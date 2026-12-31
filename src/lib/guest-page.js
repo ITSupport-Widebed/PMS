@@ -118,6 +118,8 @@ export function cleanAds(a) {
   return { on: s.on === true, secs, skip: whole(s.skip, 0, secs, Math.min(5, secs)),
     slides: (Array.isArray(s.slides) ? s.slides : []).filter(x => idOf(x?.id) && img(x.img)).slice(0, MAX.slides).map(x => ({ id: x.id, img: x.img, name: text(x.name, MAX.name), go: x.go === 'shop' ? 'shop' : webLink(x.go) })) };
 }
+// Why guests don't see the shop, nor an ad's button to it; '' = they do
+export function shopClosed(s) { return !s.on ? 'the shop is off' : !phoneDigits(s.no) ? 'the shop has no WhatsApp number' : !cleanShop(s).items.length ? 'the shop has no products' : ''; }
 export function shopProblem(s) {
   if (s.no && !phoneDigits(s.no)) return 'The WhatsApp number for orders does not look right.';
   return s.on && !s.no ? 'Write the WhatsApp number that gets the orders first.' : '';

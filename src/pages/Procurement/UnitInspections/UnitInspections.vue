@@ -41,7 +41,7 @@
       <div class="ui-scroll card" v-else @scroll.passive="fold" tabindex="0" role="region" aria-label="Unit inspections table">
         <table class="ui-table">
           <thead><tr>
-            <th scope="col" class="c-no">No</th><th scope="col" class="c-unit">Unit</th><th scope="col">Type</th><th scope="col">Inspected</th><th scope="col">Defects</th><th scope="col" class="wide">Remarks</th>
+            <th scope="col" class="c-no">No</th><th scope="col" class="c-unit">Unit</th><th scope="col">Type</th><th scope="col">Inspected date</th><th scope="col">Defects</th><th scope="col" class="wide">Remarks</th>
             <th scope="col">Defects done</th><th scope="col">Inspector</th><th scope="col">Reno start</th><th scope="col">Reno completed</th><th scope="col">Reno checked</th><th scope="col" class="wide">Completion comment</th>
           </tr></thead>
           <tbody>

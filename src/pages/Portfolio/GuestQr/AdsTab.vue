@@ -14,13 +14,13 @@
       <p class="help">{{ ads.slides.length ? `Shown one after another, ${max.slides} at most.` : 'No pictures yet.' }}</p>
       <ul class="gs-list" v-if="ads.slides.length"><li v-for="(s, i) in ads.slides" :key="s.id">
         <img :src="url(s.img)" alt="" width="56" height="56">
-        <span class="gs-name"><b>{{ s.name }}</b><small>{{ s.go === 'shop' ? shopOn ? 'Opens the shop' : 'Opens the shop (the shop is off)' : s.go || 'No button' }}</small></span>
+        <span class="gs-name"><b>{{ s.name }}</b><small>{{ s.go === 'shop' ? shopClosed ? `No button now: ${shopClosed}` : 'Opens the shop' : s.go || 'No button' }}</small></span>
         <span class="gs-acts">
           <button type="button" :disabled="!i" title="Move up" :aria-label="`Move ${s.name} up`" @click="up(i)"><Icon name="up" /></button>
           <button type="button" title="Edit" :aria-label="`Edit ${s.name}`" @click="dialog = { slide: s }"><Icon name="pencil" /></button>
           <button type="button" class="del" title="Delete" :aria-label="`Delete ${s.name}`" @click="remove(s)"><Icon name="trash" /></button></span></li></ul>
     </section>
-    <SlideDialog v-if="dialog" :slide="dialog.slide" :property-id="propertyId" @close="dialog = null" @done="keep" />
+    <SlideDialog v-if="dialog" :slide="dialog.slide" :shop-closed="shopClosed" :property-id="propertyId" @close="dialog = null" @done="keep" />
   </div>
 </template>
 
@@ -32,7 +32,7 @@ import { askConfirm } from '@/lib/confirm.js';
 
 export default {
   components: { SlideDialog },
-  props: { ads: { type: Object, required: true }, propertyId: { type: String, required: true }, shopOn: Boolean },
+  props: { ads: { type: Object, required: true }, propertyId: { type: String, required: true }, shopClosed: { type: String, default: '' } },
   data: () => ({ dialog: null, max: MAX }),
   computed: { each() { return +(this.ads.secs / this.ads.slides.length).toFixed(1); } },
   methods: {

@@ -164,6 +164,7 @@
           <b>Suggested: {{ dayLabel(rv.r.suggest.date) }}, {{ rv.r.suggest.slotLabel }}</b>
           <p v-if="rv.r.suggest.note">{{ rv.r.suggest.note }}</p>
           <small class="hk-soft">Waiting for the tenant to reply on the tenant portal. You will be notified.</small>
+          <small class="hk-soft">{{ rv.r.suggest.emailedAt ? `Emailed ${new Date(rv.r.suggest.emailedAt).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} to ${rv.r.suggest.emailedTo}` : 'Not emailed yet' }}</small>
         </div>
         <div class="field" v-if="rv.rejecting"><label class="req" for="hkRvWhy">Reason (the tenant sees it)</label>
           <textarea class="input" id="hkRvWhy" v-model="rv.reason" maxlength="300" style="height:80px" placeholder="e.g. No housekeeper free that day, please pick another day"></textarea>
@@ -194,6 +195,7 @@
           </template>
           <template v-else-if="waitingTenant(rv.r)">
             <button type="button" class="btn" :disabled="busy" @click="withdraw()">Withdraw suggestion</button>
+            <button type="button" class="btn btn-primary" v-if="rv.r.source === 'portal'" :disabled="busy" @click="emailTenant()">{{ rv.r.suggest.emailedAt ? 'Email again' : 'Email tenant' }}</button>
             <button type="button" class="btn" @click="rv = null">Close</button>
           </template>
           <template v-else>
@@ -266,7 +268,7 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
 import { askConfirm } from '@/lib/confirm.js';
-import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText, waitingTenant, suggestDay, withdrawSuggestion } from '@/lib/cleaning.js';
+import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText, waitingTenant, suggestDay, withdrawSuggestion, emailSuggestion } from '@/lib/cleaning.js';
 import { emptyAnswer, reportFrom, needsPhoto } from '@/lib/hk-checklist.js';
 import HkReportForm from './HkReportForm.vue';
 import HkReport from './HkReport.vue';
@@ -377,6 +379,18 @@ export default {
         await suggestDay(v.r, { date: v.sDate, slotId: v.sSlot, note: v.sNote }, this.cfg, me);
         toast('Sent to the tenant portal'); this.rv = null;
       } catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'suggest the day'); }
+      this.busy = false;
+    },
+    async emailTenant() {
+      const v = this.rv; v.error = ''; this.busy = true;
+      try {
+        const { to } = await emailSuggestion(v.r.id, true);
+        if (await askConfirm({ title: 'Email the tenant?', message: `The suggested day will be emailed to ${to}.`, confirmText: 'Send email' })) {
+          const sent = await emailSuggestion(v.r.id);
+          v.r = { ...v.r, suggest: { ...v.r.suggest, emailedAt: sent.emailedAt, emailedTo: sent.to } };
+          toast('Email sent to ' + sent.to);
+        }
+      } catch (e) { v.error = e.message; }
       this.busy = false;
     },
     async withdraw() {

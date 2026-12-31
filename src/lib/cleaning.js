@@ -323,10 +323,11 @@ export async function withdrawSuggestion(r, me) {
   if (!waitingTenant(r)) throw new Error('There is no suggestion to withdraw.');
   await updateDoc(doc(db, 'cleaningRequests', r.id), { suggest: null, ...by(me) });
 }
-// Emails the suggested day to the tenant (api/password.js, action 'cleaningMail'). preview: only the address it would go to.
-export async function emailSuggestion(requestId, preview = false) {
+// The tenant's email about a request (api/password.js, action 'cleaningMail', then the automation app sends it).
+// event: 'assigned' | 'suggested' | 'rejected'. preview: only the address it would go to.
+export async function emailCleaning(requestId, event, preview = false) {
   const res = await fetch('/api/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser?.getIdToken()}` },
-    body: JSON.stringify({ action: 'cleaningMail', requestId, preview }) });
+    body: JSON.stringify({ action: 'cleaningMail', requestId, event, preview }) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error || 'Could not send the email. Please try again.');
   return j;

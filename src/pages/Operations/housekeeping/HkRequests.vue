@@ -33,6 +33,7 @@
           <div><span>Housekeeper</span><p :class="{ 'hk-soft': !r.assignedName }">{{ r.assignedName || 'Not assigned' }}</p></div>
           <div class="hk-rc-end">
             <div><span class="pill" :class="statusOf(r).color">{{ statusOf(r).short }}</span><small>{{ sourceText(r) }}</small><small v-if="cameIn(r)">Came in {{ cameIn(r) }}</small>
+              <template v-if="closedWho(r)"><small class="hk-by">by {{ closedWho(r) }}</small><small>{{ closedWhen(r) }}</small></template>
               <small v-if="r.tenantReview" class="hk-stars" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</small></div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
           </div>
@@ -46,6 +47,7 @@
               <div class="mc-sub" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div>
               <div class="mc-sub hk-soft">{{ sourceText(r) }}</div>
               <div class="mc-sub hk-soft" v-if="cameIn(r)">Came in {{ cameIn(r) }}</div>
+              <div class="mc-sub hk-by" v-if="closedWho(r)">{{ STATUS[r.status]?.short || r.status }} by {{ [closedWho(r), closedWhen(r)].filter(Boolean).join(' · ') }}</div>
               <div class="mc-sub hk-stars" v-if="r.tenantReview" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</div>
             </div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
@@ -68,6 +70,7 @@
             <td><span class="pill" :class="statusOf(r).color">{{ statusOf(r).short }}</span>
               <div class="small hk-soft">{{ sourceText(r) }}</div>
               <div class="small hk-soft" v-if="cameIn(r)">Came in {{ cameIn(r) }}</div>
+              <template v-if="closedWho(r)"><div class="small hk-by">by {{ closedWho(r) }}</div><div class="small hk-soft">{{ closedWhen(r) }}</div></template>
               <div class="small hk-stars" v-if="r.tenantReview" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
             <td class="hk-go-cell"><button type="button" class="hk-go" @click.stop="openReview(r)" :aria-label="(OPEN.includes(r.status) ? 'Review ' : 'View ') + r.unitCode + ', ' + dayLabel(r.date)">&rsaquo;</button></td>
@@ -126,7 +129,8 @@
             <small v-if="rv.r.status === 'done'">{{ (rv.r.points || 0) + (rv.r.points === 1 ? ' point' : ' points') }} · done{{ rv.r.doneByName && rv.r.doneByName !== rv.r.assignedName ? ' by ' + rv.r.doneByName : '' }}</small>
             <small v-else-if="rv.r.assignedByName">Assigned by {{ rv.r.assignedByName }}</small></div>
           <div class="hk-rv-item" v-if="rv.r.status === 'done'"><span>Cleaning</span><b>{{ rv.r.typeLabel || '—' }}</b></div>
-          <div class="hk-rv-item" v-if="['rejected', 'cancelled'].includes(rv.r.status)"><span>Closed by</span><b>{{ rv.r.closedByName || '—' }}</b></div>
+          <div class="hk-rv-item wide hk-closed" v-if="['rejected', 'cancelled'].includes(rv.r.status)"><span>{{ rv.r.status === 'rejected' ? 'Rejected by' : 'Cancelled by' }}</span><b>{{ closedWho(rv.r) || '—' }}</b>
+            <small>{{ [closedWhen(rv.r, true), byTenant(rv.r) ? 'on the tenant portal' : ''].filter(Boolean).join(' · ') }}</small></div>
           <div class="hk-rv-item wide" v-if="rv.r.rejectReason"><span>Reason</span><p>{{ rv.r.rejectReason }}</p></div>
           <div class="hk-rv-item wide" v-if="rv.r.doneNote"><span>Done note</span><p>{{ rv.r.doneNote }}</p></div>
           <div class="hk-rv-item wide" v-if="rv.r.notes"><span>Tenant notes</span><p class="hk-notes">{{ rv.r.notes }}</p></div>
@@ -195,7 +199,7 @@
           </template>
           <template v-else-if="waitingTenant(rv.r)">
             <button type="button" class="btn" :disabled="busy" @click="withdraw()">Withdraw suggestion</button>
-            <button type="button" class="btn btn-primary" v-if="rv.r.source === 'portal'" :disabled="busy" @click="emailTenant()">{{ rv.r.suggest.emailedAt ? 'Email again' : 'Email tenant' }}</button>
+            <button type="button" class="btn btn-primary" v-if="rv.r.source === 'portal'" :disabled="busy" @click="emailTenant()">Resend email</button>
             <button type="button" class="btn" @click="rv = null">Close</button>
           </template>
           <template v-else>
@@ -268,7 +272,7 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
 import { askConfirm } from '@/lib/confirm.js';
-import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText, waitingTenant, suggestDay, withdrawSuggestion, emailSuggestion } from '@/lib/cleaning.js';
+import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText, waitingTenant, suggestDay, withdrawSuggestion, emailCleaning } from '@/lib/cleaning.js';
 import { emptyAnswer, reportFrom, needsPhoto } from '@/lib/hk-checklist.js';
 import HkReportForm from './HkReportForm.vue';
 import HkReport from './HkReport.vue';
@@ -361,8 +365,16 @@ export default {
       return { label: STATUS[r.status]?.label || r.status, short: STATUS[r.status]?.short || r.status, color: STATUS[r.status]?.color };
     },
     // 31 Dec 2026 (Khairul): when the request was made (Malaysia time); the year only in the popup
-    cameIn(r, year) {
-      const t = r.createdAt, d = t?.toDate ? t.toDate() : t ? new Date(t) : null;
+    cameIn(r, year) { return this.timeText(r.createdAt, year); },
+    // Who rejected or cancelled it, and when. The portal saves "Tenant (portal)": show the booking's tenant by name.
+    byTenant: r => !r.closedBy && /^tenant/i.test(r.closedByName || ''),
+    closedWho(r) {
+      if (!['rejected', 'cancelled'].includes(r.status)) return '';
+      return this.byTenant(r) ? `${r.tenantName || 'Tenant'} (tenant)` : r.closedByName || '';
+    },
+    closedWhen(r, year) { return this.timeText(r.closedAt, year); },
+    timeText(t, year) {
+      const d = t?.toDate ? t.toDate() : t ? new Date(t) : null;
       return d && !isNaN(d) ? d.toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit' }) : '';
     },
     openSuggest() { Object.assign(this.rv, { suggesting: true, sDate: '', sSlot: this.rv.r.slotId, sNote: '', error: '' }); },
@@ -377,16 +389,19 @@ export default {
           if (full && !(await askConfirm({ title: 'This session is full', message: full + ' Suggest it anyway?', confirmText: 'Suggest anyway' }))) { this.busy = false; return; }
         }
         await suggestDay(v.r, { date: v.sDate, slotId: v.sSlot, note: v.sNote }, this.cfg, me);
-        toast('Sent to the tenant portal'); this.rv = null;
+        toast('Sent to the tenant portal'); this.tellTenant(v.r.id, 'suggested'); this.rv = null;
       } catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'suggest the day'); }
       this.busy = false;
     },
+    // The automatic email. The change is already saved, so a failure only warns.
+    tellTenant(id, event) { emailCleaning(id, event).catch(e => toast.warn('Saved, but the tenant was not emailed: ' + e.message)); },
     async emailTenant() {
       const v = this.rv; v.error = ''; this.busy = true;
       try {
-        const { to } = await emailSuggestion(v.r.id, true);
+        const { to, skipped, reason } = await emailCleaning(v.r.id, 'suggested', true);
+        if (skipped) throw new Error(reason || 'The email service is not set up yet (CLEANING_WEBHOOK_URL).');
         if (await askConfirm({ title: 'Email the tenant?', message: `The suggested day will be emailed to ${to}.`, confirmText: 'Send email' })) {
-          const sent = await emailSuggestion(v.r.id);
+          const sent = await emailCleaning(v.r.id, 'suggested');
           v.r = { ...v.r, suggest: { ...v.r.suggest, emailedAt: sent.emailedAt, emailedTo: sent.to } };
           toast('Email sent to ' + sent.to);
         }
@@ -507,6 +522,7 @@ export default {
         // Tell the housekeeper (best effort)
         if (changedPerson) notifyUser({ recipientUid: v.uid, title: `Cleaning: ${v.r.unitCode}, ${dayLabel(v.date)}`, message: `${v.r.propertyName} · ${this.cfg.slots.find(s => s.id === v.slotId)?.label || ''}`, type: 'cleaning', link: MY_TASKS_PATH, refId: v.r.id }).catch(() => {});
         toast(v.r.status === 'assigned' ? 'Changes saved' : `Assigned to ${name}`);
+        if (v.r.source === 'portal' && (v.r.status !== 'assigned' || v.date !== v.r.date || v.slotId !== v.r.slotId)) this.tellTenant(v.r.id, 'assigned');
         this.rv = null;
       } catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'assign the cleaning'); }
       this.busy = false;
@@ -515,7 +531,7 @@ export default {
       const v = this.rv; v.error = '';
       if (status === 'cancelled' && this.paidQr(v.r) && !(await askConfirm({ title: 'Cancel a paid cleaning?', message: 'The tenant already paid. Tenants cannot get a refund on the portal, so sort out the refund with Finance yourself.', confirmText: 'Cancel cleaning', danger: true }))) return;
       this.busy = true;
-      try { await closeRequest(v.r, status, v.reason, me); toast(status === 'rejected' ? 'Request rejected' : 'Cleaning cancelled'); this.rv = null; }
+      try { await closeRequest(v.r, status, v.reason, me); toast(status === 'rejected' ? 'Request rejected' : 'Cleaning cancelled'); if (status === 'rejected' && v.r.source === 'portal') this.tellTenant(v.r.id, 'rejected'); this.rv = null; }
       catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'update the request'); }
       this.busy = false;
     },
@@ -607,6 +623,9 @@ export default {
 .hk-notes { white-space: pre-line; overflow-wrap: anywhere; max-width: 280px; }
 .hk-rv { max-width: 640px; }
 .hk-rv-check { margin-bottom: 14px; }
+.hk-closed { padding: 10px 14px; border-radius: 10px; background: var(--red-soft, #fdebe6); }
+.hk-closed b { font-size: 16px; color: var(--red, #c0392b); }
+.hk-by, .hk-rc small.hk-by, .hk-rc .mc-sub.hk-by, td .small.hk-by { color: var(--red, #c0392b); font-weight: 600; }
 .hk-suggest { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--head, #f6f7f9); font-size: 14px; }
 .hk-suggest p { margin: 4px 0; overflow-wrap: anywhere; }
 .hk-suggest small { display: block; margin-top: 4px; }

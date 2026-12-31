@@ -49,6 +49,9 @@ export const PAGES = [
   // 20 Nov 2026 (Khairul): end a stay early (Portfolio > Bookings > open a booking > Early termination). No page of its own.
   { key: 'earlyTermination', label: 'Early termination (end a stay early)', group: 'Portfolio', to: [], editOnly: true },
   { key: 'termUndo',          label: 'Undo early termination', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Bookings' },
+  // 31 Dec 2026 (Khairul): the booking popup's three-dot menu > Change amount. No role has it to start; also needs Bookings Full.
+  // KEEP IN STEP WITH amountKept() on offlineBookings in firestore.rules (Draft 1.96).
+  { key: 'bookingAmount',     label: 'Change booking amount',  group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Bookings' },
   { key: 'rentalForm',        label: 'Rental Submission Form', group: 'Portfolio', to: [], viewOnly: true, sub: true, subOf: 'Bookings' },
   // 23 Nov 2026 (Khairul): Portfolio > Bookings > gear > Booking settings (invoice header, T&Cs, bank details). Opens with Edit only.
   // KEEP IN STEP WITH config/invoiceDefaults in firestore.rules (Draft 1.01).
@@ -91,6 +94,8 @@ export const PAGES = [
   // over (photo), stock counts, add and edit items. Everyone requests items without this (Request Items page).
   // KEEP IN STEP WITH presetFor() in firestore.rules (Draft 1.20).
   { key: 'inventory',        label: 'Inventory',                     group: 'Site Ops', to: ['/Procurement/inventory'] },
+  // 31 Dec 2026: units inspected on site, fixes rechecked, renovation dates (lib/unit-inspections.js). KEEP IN STEP WITH presetFor() (Draft 1.95).
+  { key: 'unitInspection',   label: 'Unit Inspections',              group: 'Site Ops', to: ['/Procurement/unit-inspections'] },
   { key: 'ezeeUpload',       label: 'eZee Upload',            group: 'Accounting',     to: ['/Finance/upload'] },
   { key: 'expenses',         label: 'Expenses & Others',             group: 'Accounting',     to: ['/Finance/expenses'] },
   { key: 'monthEnd',         label: 'Owner Payouts',              group: 'Accounting',     to: ['/Finance/month-end'] },
@@ -133,6 +138,7 @@ export const PAGES = [
 // 3 Dec 2026 (Khairul): one short line under each row in the access table (was one long note per group).
 // Shown on Roles and Staff accounts; not on the AI Agent's rows.
 export const ROW_HELP = {
+  unitInspection: 'Base: see inspections, defects and photos. Full: inspect units, recheck fixes and record renovation dates. Also needs Base for Properties and units.',
   performance: 'Base: see quarters. Full: set them up.',
   finalApproval: 'Base: see results. Full: rate, finalise and approve. Everyone still sees their own results.',
   kpiManage: 'Review KPIs, rate them and assign them to anyone.',
@@ -146,6 +152,7 @@ export const ROW_HELP = {
   placeDelete: 'Needs Properties Full, and an Accounting page for the history check.',
   ownerDelete: 'Needs Owners Full, Credentials, and an Accounting page for the history check.',
   termUndo: 'Restore the original check-out. Needs Bookings Full.',
+  bookingAmount: 'Change a booking\'s rent or total rental. Needs Bookings Full.',
   rentalForm: 'Fill in and print the form for an agent booking.',
   stateFolders: 'Each state\'s Drive folder. Base: see. Full: change.',
   branchDelete: 'Delete a branch with no properties. Needs Branch Management Full.',
@@ -191,8 +198,8 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection', 'mailDesign', 'housekeeping', 'aircon', 'roles', 'brandLogos',
-  'finalApproval', 'kpiManage', 'cohQuestions', 'feesRates', 'placeDelete', 'ownerDelete', 'termUndo', 'rentalForm', 'stateFolders', 'branchDelete', 'leadDelete', 'leadAssign',
+  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'unitInspection', 'tenantRequests', 'qcInspection', 'mailDesign', 'housekeeping', 'aircon', 'roles', 'brandLogos',
+  'finalApproval', 'kpiManage', 'cohQuestions', 'feesRates', 'placeDelete', 'ownerDelete', 'termUndo', 'bookingAmount', 'rentalForm', 'stateFolders', 'branchDelete', 'leadDelete', 'leadAssign',
   'agentDelete', 'airconDelete', 'unitQr', 'statementRecall', 'payUndo', 'claimApprove', 'newBooking', 'staffAccounts', 'auditLog'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
@@ -291,10 +298,10 @@ export const PRESETS = {
   // 13 Nov 2026: Operations work owner listings too (Owner Leads Edit; Operations Setup is theirs)
   // 23 Nov 2026: Booking settings (invoice, T&Cs)
   operations: ['owners.view', 'portfolio.view', ...both('bookings'), ...both('offlineInquiries'), 'bookingForms.view', ...both('newOwnerListings'), 'offlinePayments.view', ...both('driveFolders'), 'bookingSettings.edit',
-    ...both('tenantRequests'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
+    ...both('tenantRequests'), 'unitInspection.view', ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
   it: [SPLIT_MARK, 'split.v4'],
   hr: ['playbook.edit', 'sops.edit', 'qcInspection.view', SPLIT_MARK, 'split.v4'],   // qcInspection: 14 Dec 2026 (screen only, no rules data)
-  procurement: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agreements'), ...both('renewals'), ...both('inventory'), SPLIT_MARK, 'split.v4'],   // inventory: 30 Nov 2026
+  procurement: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agreements'), ...both('renewals'), ...both('inventory'), ...both('unitInspection'), SPLIT_MARK, 'split.v4'],   // inventory: 30 Nov 2026
   marketing: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agents'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],   // agents: 20 Nov 2026
   // Housekeeping (17 Nov 2026): the always-open pages only to start; HR or the Director add pages per person or on Roles.
   housekeeping: [SPLIT_MARK, 'split.v4'],

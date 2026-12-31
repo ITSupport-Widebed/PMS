@@ -1,8 +1,21 @@
 <template>
   <div>
     <div class="drawer-back" @click="$emit('close')"></div>
-    <aside class="drawer wide bk-fixed" role="dialog" aria-label="Booking" v-esc="() => $emit('close')">
-      <div class="drawer-head"><h2>{{ `Booking ${bk.bookingNo || bk.id}` }}<span class="help bk-where">{{ ` · ${bk.propertyName || ''} · ${bk.unitCode || bk.unitId || ''} · ${bk.source === 'import' ? 'Imported from Willow' : bk.source === 'direct' ? 'Direct booking' : 'From Tenant leads'}` }}</span><span class="help bk-created-h" v-if="createdLine">{{ createdLine }}</span></h2><button class="icon-btn" @click="$emit('close')" aria-label="Close">×</button></div>
+    <aside class="drawer wide bk-fixed" role="dialog" aria-label="Booking" v-esc="() => (menu ? (menu = false) : $emit('close'))">
+      <div class="drawer-head"><h2>{{ `Booking ${bk.bookingNo || bk.id}` }}<span class="help bk-where">{{ ` · ${bk.propertyName || ''} · ${bk.unitCode || bk.unitId || ''} · ${bk.source === 'import' ? 'Imported from Willow' : bk.source === 'direct' ? 'Direct booking' : 'From Tenant leads'}` }}</span><span class="help bk-created-h" v-if="createdLine">{{ createdLine }}</span></h2>
+        <div class="bk-head-acts">
+          <!-- 31 Dec 2026 (Khairul): the booking's actions behind three dots; only those this person can use -->
+          <div class="bk-more" v-if="actions.length && !cancelling && !terminating">
+            <button type="button" class="icon-btn bk-dots" :class="{ on: menu }" @click="menu = !menu" :disabled="bk.busy" aria-label="More actions" aria-haspopup="menu" :aria-expanded="String(menu)">⋮</button>
+            <template v-if="menu">
+              <div class="bk-menu-back" @click="menu = false"></div>
+              <div class="bk-menu" role="menu">
+                <button type="button" role="menuitem" v-for="a in actions" :key="a.key" :class="{ danger: a.key === 'cancel' }" :disabled="a.key !== 'cancel' && !bk.loaded" @click="runAction(a.key)">{{ a.label }}</button>
+              </div>
+            </template>
+          </div>
+          <button class="icon-btn" @click="$emit('close')" aria-label="Close">×</button>
+        </div></div>
       <form class="drawer-body" id="bkForm" @submit.prevent="save()">
         <!-- 16 Nov 2026: saved as Awaiting payment on New booking; finish it there once paid -->
         <div class="notice await-note" v-if="pending">
@@ -53,7 +66,8 @@
         <div class="form-sec">Stay</div>
         <div class="field"><label>Check in</label><DateInput id="bkIn" v-model="bk.f.arrival" :disabled="!editable" /></div>
         <div class="field"><label>Check out</label><DateInput id="bkOut" v-model="bk.f.departure" :disabled="!editable" /></div>
-        <div class="field" v-if="isLong"><label>Monthly rent (RM)</label><input class="input" type="number" step="0.01" min="0" v-model="bk.f.rent" :disabled="!editable"></div>
+        <div class="field" v-if="isLong"><label>Monthly rent (RM)</label><input class="input" type="number" v-model="bk.f.rent" disabled>
+          <p class="help" v-if="canAmount">To change it: ⋮ at the top, Change amount.</p></div>
         <!-- 25 Nov 2026 (Khairul): one night past a whole month or year (a 31-day month) goes into the last month at the same rent -->
         <label class="xn-tgl" v-if="isLong"><span class="tgl"><input type="checkbox" role="switch" v-model="bk.f.extraNight" :disabled="!editable" aria-label="Last night is part of the month"><span class="tgl-track"></span></span>
           <span><b>Last night is part of the month</b><small>For a 31-night month or a 365-night year at the same rent. The 1 extra night goes into the last month instead of its own.</small></span></label>
@@ -187,7 +201,7 @@
           </div>
           <p class="help" v-if="editable" style="margin-top:6px">Use + on a month to add the security deposit or a fee to it. The deposit and fees typed on the booking form are on the first month.</p>
           <p class="help" v-if="editable && chargesChanged">Month charges changed: add a reason below and Save booking to keep them.</p>
-          <p class="help">{{ isLong ? `${leaseLabel(termNow)}: each month is rent and charges against the Checked payments for that month. Paid over a month's total is carried to the next month.` : 'Short term: the rental is due in the check-in month; Checked payments count in the month they are for.' }}</p>
+          <p class="help">{{ isLong ? `${leaseLabel(termNow)}: each month is rent and charges against the Checked payments for that month. Paid over a month's total ${bk.carryForward === false ? 'stays on that month' : 'is carried to the next month'}.` : 'Short term: the rental is due in the check-in month; Checked payments count in the month they are for.' }}</p>
         </template>
         <!-- 24 Nov 2026 (Khairul): Charges payments (Offline Payments, Payment for = Charges) on their own, never in a month's paid -->
         <template v-if="chargePays.length">
@@ -297,11 +311,6 @@
         <p class="help" v-if="bk.error" style="color:var(--red)">{{ bk.error }}</p>
       </form>
       <div class="drawer-foot">
-        <span class="foot-left" v-if="(acc.bkEdit && !cancelled) || termAllowed">
-          <button class="btn" v-if="acc.bkEdit && !cancelled" v-show="!cancelling && !terminating" @click="startCancel()" :disabled="bk.busy">Cancel booking</button>
-          <button class="btn" v-if="swapAllowed" v-show="!cancelling && !terminating" @click="startSwap()" :disabled="bk.busy || !bk.loaded">Swap unit</button>
-          <button class="btn" v-if="termAllowed" v-show="!cancelling && !terminating" @click="startTerm()" :disabled="bk.busy || !bk.loaded">Early termination</button>
-        </span>
         <template v-if="acc.bkEdit && cancelled">
           <button class="icon-btn trash" style="margin-right:auto" @click="remove()" :disabled="bk.busy || !!deleteBlock || !bk.loaded" :title="deleteBlock || 'Delete this booking for good'" aria-label="Delete booking for good"><Icon name="trash" /></button>
           <button class="btn btn-primary" @click="restore()" :disabled="bk.busy">Restore booking</button>
@@ -312,6 +321,7 @@
     </aside>
     <FileViewer ref="viewer" />
     <UnitSwapDialog v-if="swapping" :booking="bk" @close="swapping = false" @swapped="onSwapped" />
+    <ChangeAmountDialog v-if="changing" :booking="bk" @close="changing = false" @changed="onAmountChanged" />
     <InvoiceDialog v-if="invoice" :invoice="invoice" :booking-no="bk.bookingNo || ''" :booking-id="booking.id" @close="invoice = null" />
   </div>
 </template>
@@ -349,6 +359,7 @@ import { writeBatch, deleteField } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import DateInput from '@/components/DateInput.vue';
 import UnitSwapDialog from './UnitSwapDialog.vue';
+import ChangeAmountDialog from './ChangeAmountDialog.vue';
 
 const me = useSession();
 const PRIV = ['name', 'phone', 'email', 'company', 'icPassport', 'mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'];
@@ -373,7 +384,7 @@ export default {
     booking: { type: Object, required: true },   // the row from the bookings list
     acc: { type: Object, required: true }
   },
-  components: { UnitSwapDialog, RentalFormDialog, DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
+  components: { ChangeAmountDialog, UnitSwapDialog, RentalFormDialog, DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
   emits: ['close', 'saved', 'deleted', 'patched'],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open tab and anything typed (details, reason, cancel, end of
   // tenancy, refund) come back. Files picked for the end of tenancy are not kept. If the booking was saved by someone else
@@ -411,7 +422,7 @@ export default {
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { swapping: false, startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: boxFees(normFees(null)), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { menu: false, changing: false, swapping: false, startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: boxFees(normFees(null)), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -470,6 +481,12 @@ export default {
     canTerminate() { return can(me, 'earlyTermination.edit'); },
     canUndoTerm() { return can(me, 'termUndo.view'); },
     isDirector() { return ['director', 'branchDirector'].includes(me.role); },
+    // 31 Dec 2026: Change amount needs its own tick, and Bookings Full
+    canAmount() { return this.editable && can(me, 'bookingAmount.view'); },
+    actions() {
+      return [this.canAmount && { key: 'amount', label: 'Change amount' }, this.swapAllowed && { key: 'swap', label: 'Swap unit' },
+        this.termAllowed && { key: 'term', label: 'Early termination' }, this.acc.bkEdit && !this.cancelled && { key: 'cancel', label: 'Cancel booking' }].filter(Boolean);
+    },
     // 28 Dec 2026: a stay not yet over, on a unit, can be moved to another unit of the property
     swapAllowed() { const b = this.bk; return this.editable && !!b.propertyId && !!b.unitId && b.departure > todayIso(); },
     // A stay that has started and not ended (not cancelled, not awaiting payment, not already terminated)
@@ -529,7 +546,7 @@ export default {
     // (lib/month-pay.js, shared with Offline Payments' For month list)
     cal() {
       const b = this.bk, f = b.f; if (!b.payments) return [];
-      return monthRows({ long: this.isLong, arrival: f.arrival, departure: f.departure, earlyTermination: this.et, extraNight: !!f.extraNight,
+      return monthRows({ long: this.isLong, arrival: f.arrival, departure: f.departure, earlyTermination: this.et, extraNight: !!f.extraNight, carry: b.carryForward,
         rent: Number(f.rent) || Number(b.monthlyRent) || 0, rental: Number(b.rental) || 0, monthCharges: f.monthCharges }, b.payments);
     },
     // Deposit, fees and other month charges on top of the rental, added up by charge: paid by the guest, never part of the owner's share
@@ -868,6 +885,21 @@ export default {
     },
     viewNotice(x) { this.$refs.viewer.open({ name: x.name, url: x.url, id: x.id, kind: 'terminations', recordId: this.bk.id }); },
     // 28 Dec 2026 (Khairul): Swap unit (lib/unit-swap.js). It works on the saved booking, so typed changes are saved first.
+    runAction(key) {
+      this.menu = false;
+      ({ amount: this.startAmount, swap: this.startSwap, term: this.startTerm, cancel: this.startCancel })[key]();
+    },
+    // 31 Dec 2026: works on the saved booking, the same as Swap unit
+    startAmount() {
+      this.bk.error = this.edited() ? 'Save or discard your changes before changing the amount.' : '';
+      this.changing = !this.bk.error;
+    },
+    onAmountChanged(main) {
+      this.changing = false;
+      forgetBookings();
+      toast('Amount changed');
+      this.$emit('saved', main);
+    },
     startSwap() {
       this.bk.error = this.edited() ? 'Save or discard your changes before swapping the unit.' : '';
       this.swapping = !this.bk.error;
@@ -922,8 +954,7 @@ export default {
       if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) return bad('The email doesn\'t look right.', 'bkEmail');
       if (!b.reason.trim()) return bad('Add a reason for the change.', 'bkReason');
       const nights = Math.max(1, Math.round((new Date(f.departure) - new Date(f.arrival)) / 86400000)), longTerm = leaseNights(f.arrival, f.departure) >= 30;   // 16 Dec 2026: a whole calendar month counts
-      const c = x => Math.round((Number(x) || 0) * 100) / 100;
-      const main = { arrival: f.arrival, departure: f.departure, nights, longTerm, extraNight: longTerm && !!f.extraNight, monthlyRent: longTerm ? c(f.rent) : 0,
+      const main = { arrival: f.arrival, departure: f.departure, nights, longTerm, extraNight: longTerm && !!f.extraNight, monthlyRent: longTerm ? Number(b.monthlyRent) || 0 : 0,   // 31 Dec 2026: changed only by Change amount
         bookingSource: String(f.bookingSource || '').trim(), rentalStatus: f.rentalStatus.trim(), ezeeReservationNo: f.ezeeReservationNo.trim(), remark: f.remark.trim(),
         monthCharges: cleanCharges(f.monthCharges) };
       // 10 Dec 2026: new dates move the agent commission charges with the months (only a booking that has them)
@@ -957,6 +988,17 @@ export default {
 <style scoped>
 /* 25 Nov 2026 (Khairul): the booking popup keeps one height on every tab (the body scrolls) so it doesn't jump about */
 @media (min-width: 861px) { .drawer.bk-fixed { height: 90vh; height: 90dvh; } }
+.bk-head-acts { display: flex; align-items: center; gap: 0.25rem; flex: none; }
+.bk-more { position: relative; }
+.bk-dots { font-size: 1.25rem; font-weight: 700; }
+.bk-dots.on { background: var(--accent-soft); color: var(--accent); }
+.bk-menu-back { position: fixed; inset: 0; z-index: 1; }
+.bk-menu { position: absolute; right: 0; top: calc(100% + 0.375rem); z-index: 2; width: 13.75rem; display: grid; padding: 0.375rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; box-shadow: 0 12px 32px rgba(0, 0, 0, .16); }
+.bk-menu button { border: 0; background: none; text-align: left; padding: 0.625rem 0.75rem; border-radius: 0.5rem; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.bk-menu button:hover:not(:disabled), .bk-menu button:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.bk-menu button:disabled { opacity: .5; cursor: default; }
+.bk-menu button.danger { color: var(--red); border-top: 1px solid var(--border); border-radius: 0 0 0.5rem 0.5rem; }
+.bk-menu button.danger:only-child { border-top: 0; border-radius: 0.5rem; }
 .xn-tgl { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 0.625rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius, 0.5rem); background: var(--head); cursor: pointer; }
 .xn-tgl b { display: block; font-size: 0.875rem; color: var(--text); }
 .xn-tgl small { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 0.125rem; }

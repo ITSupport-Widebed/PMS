@@ -24,7 +24,7 @@ export function pmsRows(propertyId, month, bookings, payments) {
   for (const b of bookings.filter(isLease)) {
     const months = leaseMonths(b, b.monthlyRent);
     if (!months.some(x => x.to.slice(0, 7) === month)) continue;
-    const pay = monthRows({ long: true, arrival: b.arrival, departure: b.departure, earlyTermination: b.earlyTermination, extraNight: !!b.extraNight,
+    const pay = monthRows({ long: true, arrival: b.arrival, departure: b.departure, earlyTermination: b.earlyTermination, extraNight: !!b.extraNight, carry: b.carryForward,
       rent: Number(b.monthlyRent) || 0, monthCharges: allMonthCharges(b) }, payments.filter(p => p.bookingId === b.id));
     months.forEach((x, i) => {
       if (x.to.slice(0, 7) !== month || !(x.rent > 0)) return;

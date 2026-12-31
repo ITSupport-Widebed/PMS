@@ -438,7 +438,7 @@ export default {
       const rows = ms.map(x => ({ m: x.m, from: x.from, to: x.to, label: x.label, paid: 0, due: x.rent }));
       (this.pays?.[b.id] || []).forEach(x => { rows[leaseSlot(ms, x.month)].paid += x.amount; });
       Object.entries(allMonthCharges(b)).forEach(([m, list]) => { rows[leaseSlot(ms, m)].due += (list || []).reduce((s, x) => s + (Number(x.amount) || 0), 0); });
-      return withCarry(rows.map(r => ({ ...r, paid: Math.round(r.paid * 1000) / 1000, due: Math.round(r.due * 1000) / 1000 })));
+      return withCarry(rows.map(r => ({ ...r, paid: Math.round(r.paid * 1000) / 1000, due: Math.round(r.due * 1000) / 1000 })), b.carryForward !== false);
     },
     leaseRow(b, m) { const rows = this.leaseRows(b); return rows ? rows[leaseSlot(rows, m)] : null; },
     carried(b) {

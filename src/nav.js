@@ -53,6 +53,7 @@ const LEADS_DIR = G('Sales & Leasing', 'handshake', [...LEADS.items, P('Agreemen
 // Utility Lodgment Form and Inventory: their ticks. A role with none of them gets no group.
 const OPERATIONS = G('Site Ops', 'wrench', [{ ...P('Housekeeping', HK_PATH, 'brush'), only: canHousekeeping }, { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon },
   P('Utility Forms', '/Operations/booking-forms', 'clipboard'), P('Inventory', '/Procurement/inventory', 'package'),
+  P('Unit Inspections', '/Procurement/unit-inspections', 'badgeCheck'),
   P('Item Requests', '/Procurement/request-items', 'listChecks')]);
 // Month-end order.
 const ACCOUNTING = G('Accounting', 'calculator', [P('eZee Upload', '/Finance/upload', 'upload'), P('Expenses & Others', '/Finance/expenses', 'receipt'),

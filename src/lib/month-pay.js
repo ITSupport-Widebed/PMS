@@ -7,7 +7,8 @@ import { leaseMonths, leaseSlot, leaseKey } from './booking-invoice.js';
 const r3 = n => Math.round(n * 1000) / 1000;
 const sumOf = list => (list || []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
 
-// term: { long, arrival, departure, earlyTermination, extraNight, rent (a month, leases), rental (short stays), monthCharges }
+// term: { long, arrival, departure, earlyTermination, extraNight, rent (a month, leases), rental (short stays), monthCharges,
+//         carry (the booking's carryForward, 31 Dec 2026: a lease carries unless false, a short stay only when true) }
 // Rows in order: { m, k (the key For month is saved as), paid, due (rent), extra (charges), charges, status
 // 'paid' | 'part' | 'unpaid' }; a lease's rows also have from, to, label, carryIn, carryOut.
 export function monthRows(term, payments = []) {
@@ -22,7 +23,7 @@ export function monthRows(term, payments = []) {
       const row = rows[leaseSlot(ms, m)]; row.extra += Number(x.amount) || 0; row.charges.push({ m, j, x });
     }));
     rows.forEach(row => { row.paid = r3(row.paid); row.extra = r3(row.extra); });
-    return withCarry(rows.map(c => ({ ...c, due: c.due + c.extra }))).map((c, i) => ({ ...rows[i], carryIn: c.carryIn, carryOut: c.carryOut, status: c.status }));
+    return withCarry(rows.map(c => ({ ...c, due: c.due + c.extra })), term.carry !== false).map((c, i) => ({ ...rows[i], carryIn: c.carryIn, carryOut: c.carryOut, status: c.status }));
   }
   // Short stay: the whole rental is due in the check-in month and every Checked payment counts there
   const out = [], last = departure.slice(0, 7);
@@ -35,7 +36,9 @@ export function monthRows(term, payments = []) {
     out.push({ m, k: m, paid, due, extra, charges: (monthCharges[m] || []).map((x, j) => ({ m, j, x })),
       status: all > 0 ? (paid >= all - 0.005 ? 'paid' : paid > 0 ? 'part' : 'unpaid') : (paid > 0 ? 'paid' : 'unpaid') });
   }
-  return out;
+  if (term.carry !== true) return out;
+  return withCarry(out.map(c => ({ ...c, due: c.due + c.extra }))).map((c, i) => ({ ...out[i], carryIn: c.carryIn, carryOut: c.carryOut,
+    status: c.due > 0 ? c.status : c.have > 0 ? 'paid' : 'unpaid' }));
 }
 
 const fmt = n => Number(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

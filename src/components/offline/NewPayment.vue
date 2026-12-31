@@ -588,7 +588,7 @@ export default {
       } catch { return; }   // can't read them: every month stays
       const f = this.f; if (f.bookingId !== b.id) return;   // picked another booking meanwhile
       const open = openMonths({ long: !!b.longTerm, arrival: b.arrival, departure: b.departure, earlyTermination: b.earlyTermination,
-        extraNight: !!b.extraNight, rent: Number(b.monthlyRent) || 0, rental: Number(b.rental) || 0, monthCharges: allMonthCharges(b) }, rows);
+        extraNight: !!b.extraNight, carry: b.carryForward, rent: Number(b.monthlyRent) || 0, rental: Number(b.rental) || 0, monthCharges: allMonthCharges(b) }, rows);
       f.bookingMonths = f.bookingMonths.filter(m => open.keys.includes(m));
       f.monthNotes = open.notes;
       f.lines.forEach(x => { if (x.forMonth && !f.bookingMonths.includes(x.forMonth)) x.forMonth = ''; });

@@ -29,7 +29,8 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
   'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides',
-  'qc-inspections': 'QC Site Inspections', 'company-property': 'Company Property' };   // qc-inspections: 14 Dec 2026 (Staff Center > QC Site Inspection PDFs, one folder per inspection)   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  'qc-inspections': 'QC Site Inspections', 'company-property': 'Company Property',
+  'unit-inspections': 'Unit Inspections' };   // qc-inspections: 14 Dec 2026 (Staff Center > QC Site Inspection PDFs, one folder per inspection)   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), 'finance' = the Accounting Drive
 // (DRIVE_FINANCE_SCRIPT_*, 14 Dec 2026), everything else the company Drive. Until DRIVE_FINANCE_SCRIPT_URL is set, the
 // Accounting areas stay on the company Drive. KEEP IN STEP with the Owner Portal (api/_lib.js).
@@ -559,7 +560,8 @@ const AREA = {
   'cleaning-reviews': { write: () => false },
   sops: { write: me => can(me, 'sops.edit') },
   'property-photos': { write: me => any(me, 'portfolio.edit') },
-  'qc-inspections': { view: me => any(me, 'qcInspection.view'), write: me => any(me, 'qcInspection.view') }
+  'qc-inspections': { view: me => any(me, 'qcInspection.view'), write: me => any(me, 'qcInspection.view') },
+  'unit-inspections': { view: me => any(me, 'unitInspection.view'), write: me => any(me, 'unitInspection.edit') }
 };
 const WRITE_ACTIONS = ['session', 'remove'];
 

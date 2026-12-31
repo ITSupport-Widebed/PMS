@@ -75,7 +75,10 @@ export function placeText(rec, which) {
 // where it started (the clock-in place, then each check-in's); the last piece ends at clock-out (or now while still in).
 // Minutes are cut at whole minutes from the clock-in, so the pieces add up to the worked minutes exactly. The app
 // (attendance_model.dart DayAttendance.stops) does the same sum.
+// Visit Out (rules Draft 1.94) adds outAt, outLat, outLng to a check-in: from then until the next Visit In or the clock-out
+// the time is "Between visits". It is still worked time.
 export const OFFSITE = 'Off-site';
+export const BETWEEN = 'Between visits';
 export const placeLabel = (inArea, place) => (inArea === false ? OFFSITE : (String(place || '').trim() || MAIN_PLACE));
 // The export names each off-site spot by the start of its address: "Saikong Kitchen, G-23A, United Point Mall, …" → "Saikong Kitchen"
 export function placeShort(place) {
@@ -85,6 +88,7 @@ export function placeShort(place) {
 }
 const sheetLabel = (inArea, place, lat, lng) => inArea !== false ? placeLabel(inArea, place)
   : `${OFFSITE}: ${placeShort(place) || (typeof lat === 'number' && typeof lng === 'number' ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'place not recorded')}`;
+export const stopWord = s => (s.visitOut ? 'Visit out' : s.checkIn ? 'Visit in' : 'Clock in');
 export function checkinsOf(rec) {
   const m = rec?.checkins && typeof rec.checkins === 'object' ? rec.checkins : {};
   return Object.entries(m)
@@ -97,9 +101,11 @@ export function sessionStops(rec, nowMs = Date.now()) {
   if (t0 == null) return [];
   const end = toMs(rec.clockOut);
   const total = end != null ? (minutesOf(rec) || 0) : Math.max(0, Math.min(24 * 60, Math.floor((nowMs - t0) / 60000)));
+  const spot = (lat, lng) => (typeof lat === 'number' && typeof lng === 'number' ? `https://www.google.com/maps?q=${lat},${lng}` : '');
   const pts = [{ at: t0, label: placeLabel(rec.clockInInArea, rec.clockInPlace), sheet: sheetLabel(rec.clockInInArea, rec.clockInPlace, rec.clockInLat, rec.clockInLng), checkIn: false, map: rec.clockInInArea === false ? mapLink(rec, 'In') : '' },
-    ...checkinsOf(rec).map(c => ({ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), sheet: sheetLabel(c.inArea, c.place, c.lat, c.lng), detail: c.inArea === false ? c.place || '' : '', checkIn: true,
-      map: c.inArea === false && typeof c.lat === 'number' && typeof c.lng === 'number' ? `https://www.google.com/maps?q=${c.lat},${c.lng}` : '' }))];
+    ...checkinsOf(rec).flatMap(c => [{ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), sheet: sheetLabel(c.inArea, c.place, c.lat, c.lng), detail: c.inArea === false ? c.place || '' : '', note: String(c.note || '').trim(), offsite: c.inArea === false, checkIn: true,
+      map: c.inArea === false ? spot(c.lat, c.lng) : '' },
+    ...('outAt' in c ? [{ at: toMs(c.outAt) ?? nowMs, label: BETWEEN, sheet: BETWEEN, checkIn: false, visitOut: true, map: spot(c.outLat, c.outLng) }] : [])])];
   const mark = t => Math.max(0, Math.min(total, Math.floor((t - t0) / 60000)));
   return pts.map((p, i) => ({ ...p, minutes: Math.max(0, (i + 1 < pts.length ? mark(pts[i + 1].at) : total) - mark(p.at)) }));
 }
@@ -108,7 +114,7 @@ export function sessionStops(rec, nowMs = Date.now()) {
 export function placeHours(rec, nowMs = Date.now(), by = 'label') {
   if (!checkinsOf(rec).length) return [];
   const m = new Map();
-  for (const p of sessionStops(rec, nowMs)) m.set(p[by], (m.get(p[by]) || 0) + p.minutes);
+  for (const p of sessionStops(rec, nowMs)) if (!p.visitOut || p.minutes) m.set(p[by], (m.get(p[by]) || 0) + p.minutes);
   return [...m].map(([label, minutes]) => ({ label, minutes })).sort((a, b) => b.minutes - a.minutes);
 }
 // A person's minutes per place over a report's days: a day with check-ins by its pieces, any other day all to its clock-in place.
@@ -623,17 +629,7 @@ export function championBoard(report, { minDays = DEFAULT_CFG.champMinDays, late
   return rows.map((r, i) => ({ ...r, rank: i + 1 }));
 }
 
-// ---------- Excel in the payroll layout (xlsx-js-style) ----------
-const F_HEAD = '新宋体', F_BODY = '黑体';
-const thin = { style: 'thin', color: { rgb: '000000' } };
-const BORDER = { top: thin, bottom: thin, left: thin, right: thin };
-const st = (o = {}) => ({
-  font: { name: o.font || F_BODY, sz: o.sz || 12, bold: !!o.bold, color: o.color ? { rgb: o.color } : undefined },
-  fill: o.fill ? { patternType: 'solid', fgColor: { rgb: o.fill } } : undefined,
-  alignment: { horizontal: o.h || 'center', vertical: 'center', wrapText: o.wrap !== false },
-  border: o.noBorder ? undefined : BORDER
-});
-
+// ---------- For the Excel file (attendance-export.js) ----------
 // 10 Dec 2026 (Crane): the sheet has one Clock In and one Clock Out only. An older day with several clock-ins (before app
 // 1.9.0) becomes one: the first clock-in, the last clock-out, and the Location lists the hours at each place (each
 // clock-in's time to its own place, its check-ins too); Work Duration stays the clocked time, without the break between.
@@ -651,100 +647,31 @@ export function sheetPair(row) {
     outPlace: z.outPlace, outOff: z.outOff, outMap: z.outMap };
 }
 
-const IN_PLACE_W = 42;                         // Clock In Location width: fits "OFF-SITE: UNITED POINT MALL - 20 MINS" on one line
-export function reportSheet(report, XLSX, generatedAt) {
-  const S = 1;                                 // one Clock In / Clock Out pair (10 Dec 2026); see sheetPair
-  const W = 6;                                 // columns per clock-in: In (Punch Time, Result, Location), Out (the same three). Location: 12 Nov 2026
-  const nCols = 4 + S * W + 5;                 // A–D, In/Out pairs, the four number columns (Leave: 26 Nov 2026), then Status (540-minute rule)
-  const last = nCols - 1;
-  const cIdx = { work: 4 + S * W, late: 5 + S * W, absent: 6 + S * W, leave: 7 + S * W, status: 8 + S * W };
-  const ws = {}, merges = [], rowsH = [];
-  const put = (r, c, v, style, extra = {}) => {
-    const cell = typeof v === 'number' ? { t: 'n', v } : { t: 's', v: v == null ? '' : String(v) };
-    ws[XLSX.utils.encode_cell({ r, c })] = { ...cell, s: style, ...extra };
-  };
-  const fillRow = (r, from, to, style) => { for (let c = from; c <= to; c++) if (!ws[XLSX.utils.encode_cell({ r, c })]) put(r, c, '', style); };
-  const merge = (r1, c1, r2, c2) => merges.push({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
-
-  // Title rows
-  put(0, 0, `Daily Report From: ${report.from} to ${report.to}`, st({ font: F_HEAD, sz: 24, bold: true, fill: 'CCFFFF', color: '008080' }));
-  fillRow(0, 1, last, st({ fill: 'CCFFFF' })); merge(0, 0, 0, last); rowsH[0] = { hpt: 31.5 };
-  put(1, 0, `Generated At: ${generatedAt}`, st({ font: F_HEAD, sz: 14, fill: 'CCFFFF', color: '008080' }));
-  fillRow(1, 1, last, st({ fill: 'CCFFFF' })); merge(1, 0, 1, last); rowsH[1] = { hpt: 18.75 };
-
-  // Two header rows
-  const H = st({ font: F_HEAD, sz: 10, bold: true, fill: 'FFFFCC' });
-  [['Name', 0], ['Position', 1], ['Attendance Date', 2], ['Attendance Shift', 3]].forEach(([t, c]) => { put(2, c, t, H); put(3, c, '', H); merge(2, c, 3, c); });
-  for (let k = 0; k < S; k++) {
-    const c = 4 + k * W;
-    put(2, c, `Clock In${k + 1}`, H); put(2, c + 1, '', H); put(2, c + 2, '', H); merge(2, c, 2, c + 2);
-    put(2, c + 3, `Clock Out${k + 1}`, H); put(2, c + 4, '', H); put(2, c + 5, '', H); merge(2, c + 3, 2, c + 5);
-    put(3, c, 'Punch Time:', H); put(3, c + 1, 'Result', H); put(3, c + 2, 'Location', H);
-    put(3, c + 3, 'Punch Time:', H); put(3, c + 4, 'Result', H); put(3, c + 5, 'Location', H);
-  }
-  [['Work Duration (Minutes)', cIdx.work], ['Late for (Minutes)', cIdx.late], ['Absent Days', cIdx.absent], ['Leave Days', cIdx.leave], ['Status', cIdx.status]].forEach(([t, c]) => { put(2, c, t, H); put(3, c, '', H); merge(2, c, 3, c); });
-  rowsH[3] = { hpt: 24 };
-
-  // The black bar under the header, as in the payroll file
-  for (let c = 0; c <= last; c++) put(4, c, '', st({ fill: '000000' }));
-  merge(4, 0, 4, last);
-  let r = 4;
-  const D = st(), DL = st({ sz: 10 }), DRED = st({ color: 'FF0000' });
-  for (const g of report.groups) {
-    r++;                                                                    // blank line, then the group heading
-    put(r, 0, g.title, st({ font: 'Aptos Narrow', sz: 10, bold: true, h: 'left', noBorder: true, wrap: false }));
-    merge(r, 0, r, last); r++;
-    for (const p of g.people) {
-      const first = r;
-      for (const row of p.rows) {
-        put(r, 2, row.date, row.type === 'span' ? DRED : D);   // rest days and holidays: red date
-        if (row.type === 'span') {
-          put(r, 3, row.text, st({ fill: row.fill })); fillRow(r, 4, last, st({ fill: row.fill })); merge(r, 3, r, last);
-        } else {
-          put(r, 3, row.shift, D);
-          for (let k = 0; k < S; k++) {
-            const c = 4 + k * W, x = sheetPair(row);
-            // Location: an off-site one is light blue and opens the exact spot on Google Maps
-            const loc = (cc, text, off, url) => put(r, cc, text || '', st({ sz: 10, fill: off ? 'CCFFFF' : '' }), off && url ? { l: { Target: url, Tooltip: 'Open the spot on Google Maps' } } : {});
-            const noIn = !x && k === 0 && (row.type === 'absent' || row.type === 'leave');
-            put(r, c, x ? x.inTime : '', D); put(r, c + 1, x ? x.inResult : (noIn ? (row.type === 'leave' ? row.status : 'Absent') : ''), st({ fill: x ? x.inFill : (noIn ? (row.type === 'leave' ? 'CCE5FF' : 'FF8080') : '') }));
-            // 1.9.0: with check-ins, the Clock In Location cell lists the hours per place ("WIDEBED - 6 HOURS" / "NOVO - 3 HOURS")
-            // light blue (and the map link to the clock-in spot) when any part of the day was Off-site
-            loc(c + 2, x?.places?.length ? placeHoursText(x.places) : x?.inPlace, x?.inOff || !!x?.places?.some(pl => pl.label.startsWith(OFFSITE)), x?.inMap);
-            put(r, c + 3, x ? x.outTime : '', D); put(r, c + 4, x ? x.outResult : '', st({ fill: x ? x.outFill : '' }));
-            loc(c + 5, x?.outPlace, x?.outOff && !!x?.outTime, x?.outMap);
-          }
-          put(r, cIdx.work, row.type === 'work' ? row.workMin : '', D);
-          put(r, cIdx.late, row.lateMin != null ? row.lateMin : '', D);
-          put(r, cIdx.absent, row.absent || '', D);
-          put(r, cIdx.leave, row.leave || '', D);
-          const sFill = { short: 'FFFFCC', missing: 'FF8080', absent: 'FF8080', leave: 'CCE5FF' }[row.statusKind] || '';
-          put(r, cIdx.status, [row.status, row.leaveText].filter(Boolean).join(' · '), st({ fill: sFill || (row.leaveText ? 'CCE5FF' : '') }));
-        }
-        const sp = row.type === 'span' ? null : sheetPair(row), placeLines = (sp?.places || []).reduce((t, pl) => t + Math.ceil(placeHoursText([pl]).length / IN_PLACE_W), 0);
-        rowsH[r] = { hpt: Math.max(placeLines > 2 ? 14 * placeLines + 8 : 0, sp && (sp.outResult.startsWith('Leave Early') || sp.inPlace.length > 34 || sp.outPlace.length > 34 || placeLines > 1) ? 57 : 28.5) };
-        r++;
-      }
-      // Name and position span the person's days
-      put(first, 0, p.name, DL); put(first, 1, p.position, DL);
-      for (let rr = first + 1; rr < r; rr++) { put(rr, 0, '', DL); put(rr, 1, '', DL); }
-      if (r - 1 > first) { merge(first, 0, r - 1, 0); merge(first, 1, r - 1, 1); }
-      // Total line: black with yellow text, sums as formulas so edits in Excel add up
-      const T = st({ font: 'Aptos Narrow', sz: 10, fill: '000000', color: 'FFFF00' });
-      put(r, 0, 'Lates of minutes', T); put(r, 1, '', T); merge(r, 0, r, 1);
-      fillRow(r, 2, last, T);
-      const col = c => XLSX.utils.encode_col(c);
-      const sum = (c, v) => put(r, c, v, T, { f: `SUM(${col(c)}${first + 1}:${col(c)}${r})` });
-      sum(cIdx.work, p.totals.work); sum(cIdx.late, p.totals.late); sum(cIdx.absent, p.totals.absent); sum(cIdx.leave, p.totals.leave);
-      rowsH[r] = { hpt: 33 };
-      r += 1;
-    }
-  }
-  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(r - 1, 3), c: last } });
-  ws['!merges'] = merges;
-  ws['!rows'] = rowsH;
-  ws['!cols'] = [{ wch: 31 }, { wch: 34 }, { wch: 15.4 }, { wch: 16 }, ...Array.from({ length: S * W }, (_, i) => ({ wch: i % W === 2 ? IN_PLACE_W : [10, 14, 34][i % 3] })), { wch: 13 }, { wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 22 }];
-  return ws;
+// One worked day, step by step: clock in, each visit in and out, clock out. minutes = how long the step lasted, until the
+// next one (null when nobody knows: a forgotten clock-out). total = the day's worked minutes, on the last clock-out only.
+// The Timeline sheet and the payroll sheet's Location cell are both made from this.
+export function daySteps(row) {
+  const today = row.statusKind === 'working', pairs = row.pairs || [];
+  return pairs.flatMap((x, k) => {
+    const { rec } = x, stops = sessionStops(rec), done = !!rec.clockOut;
+    const steps = stops.map((s, i) => ({ at: s.at, event: stopWord(s), place: s.sheet, note: s.note || '', map: s.map,
+      address: s.checkIn ? s.detail : !s.visitOut && x.inOff ? rec.clockInPlace || '' : '',
+      minutes: done || today || i < stops.length - 1 ? s.minutes : null, total: null }));
+    const end = { at: toMs(rec.clockOut), event: done ? 'Clock out' : today ? 'Not clocked out yet' : 'No clock-out',
+      place: done ? (x.outOff ? sheetLabel(false, rec.clockOutPlace, rec.clockOutLat, rec.clockOutLng) : x.outPlace) : '', note: '',
+      map: done && x.outOff ? x.outMap : '', address: done && x.outOff ? rec.clockOutPlace || '' : '',
+      minutes: null, total: done && k === pairs.length - 1 ? row.workMin : null };
+    return [...steps, end];
+  });
 }
+const timeShort = ms => { const d = myDate(ms), h = d.getUTCHours(), m = d.getUTCMinutes(); return `${h % 12 || 12}${m ? ':' + pad(m) : ''}${h < 12 ? 'am' : 'pm'}`; };
+// The payroll sheet's Location cell on a day with visits (31 Dec 2026, Crane), one line per step:
+//   9am: Clock in: WIDEBED - 3 HOURS / 12pm: Visit in 183 AMPANG - 4 HOURS / 4pm: Visit out - 30 MINS / 6pm: Clock out: WIDEBED - 9 HOURS
+// The clock-out line carries the day's total.
+export const dayStepsText = row => daySteps(row).map(s => {
+  const place = s.event === 'Visit out' ? '' : s.event === 'Visit in' ? ` ${s.place.toUpperCase()}` : s.place ? `: ${s.place.toUpperCase()}` : '';
+  const min = s.minutes ?? s.total;
+  return `${s.at != null ? timeShort(s.at) + ': ' : ''}${s.event}${place}${min == null ? '' : ` - ${hoursWords(min)}`}`;
+}).join('\n');
 
 export const generatedStamp = (ms = Date.now()) => { const d = myDate(ms); return `${dayKey(ms)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };

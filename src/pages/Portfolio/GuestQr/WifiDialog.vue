@@ -31,7 +31,7 @@
             </tr></tbody>
           </table>
         </div>
-        <p class="help">A Wi-Fi name is added only where the unit has no Wi-Fi text yet. Guests see the password only after they sign in under My stay.</p>
+        <p class="help">A Wi-Fi name is added only where the unit has no Wi-Fi text yet. Everyone who scans the code sees the password in Stay info.</p>
         <div class="modal-foot">
           <button type="button" class="btn wd-again" :disabled="!!busy" @click="restart">Paste again</button>
           <button type="button" class="btn" :disabled="saving" @click="close">{{ saved ? 'Close' : 'Cancel' }}</button>

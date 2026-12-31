@@ -1,5 +1,5 @@
 rules_version = '2';
-// Draft 1.95, 31 Dec 2026: Unit Inspections (unitInspections and its log, unitDefects, unitInspectionPhotos) with the unitInspection
+// Draft 1.95, 31 Dec 2026 (Crane): Unit Inspections (unitInspections and its log, unitDefects, unitInspectionPhotos) with the unitInspection
 //   tick, own properties only. Procurement Full, Operations Base. Nothing is deleted; a Director cancels with a reason.
 // Draft 1.94, 30 Dec 2026 (Crane): attendance: Visit Out. The last visit (checkins.c<n>) may get outAt, outLat, outLng,
 //   outAccuracy and outMocked once, while still clocked in. See attVoOk.
